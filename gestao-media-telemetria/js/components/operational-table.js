@@ -1,3 +1,5 @@
+import { weightedRealAverage } from "./driver-group-summary.js";
+
 (() => {
       const tableBody = document.querySelector("tbody");
       let allRows = Array.from(tableBody.querySelectorAll("tr"));
@@ -58,7 +60,7 @@
         summary.total = totalValue;
         summary.km = totalKm;
         summary.factory = expectedLiters > 0 ? factoryKm / expectedLiters : null;
-        summary.real = totalLiters > 0 && totalKm != null ? totalKm / totalLiters : null;
+        summary.real = weightedRealAverage(records);
         summary.savingsLiters = sumValues(records, "savingsLiters");
         summary.savingsMoney = sumValues(records, "savingsMoney");
         summary.unitPrice = totalLiters > 0 && totalValue != null ? totalValue / totalLiters : null;
