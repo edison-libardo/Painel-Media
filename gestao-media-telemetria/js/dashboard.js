@@ -22,6 +22,7 @@ import {
   saveHistoryRecord,
   updateHistoryRecordData,
 } from "./services/history-service.js";
+import { removeHistorySampleRows } from "./services/history-row-deletion.js";
 (() => {
   const showError = (message) => {
     const status = document.getElementById("import-status");
@@ -198,6 +199,19 @@ import {
     cell.textContent = text(value);
     return cell;
   };
+  const createDeleteRowButton = (driver) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.deleteHistoryRow = "true";
+    button.className = "w-7 h-7 shrink-0 rounded border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rose-500";
+    button.setAttribute("aria-label", `Excluir linha de ${driver || "motorista sem nome"}`);
+    button.title = "Excluir esta linha do histórico";
+    const icon = document.createElement("span");
+    icon.className = "material-symbols-outlined text-base";
+    icon.textContent = "delete";
+    button.append(icon);
+    return button;
+  };
   const editableValue = (value, rawValue, field, label, kind = "number") => ({
     value,
     rawValue: rawValue ?? "",
@@ -363,6 +377,7 @@ import {
         client.textContent = `Cliente: ${record.client}`;
         nameWrap.append(client);
       }
+      if (historyEditMode) driverWrap.append(createDeleteRowButton(record.driver));
       driverWrap.append(initials, nameWrap);
       driverCell.append(driverWrap);
       if (historyEditMode) {
@@ -524,6 +539,34 @@ import {
     }
   });
 
+  document.querySelector("main table tbody")?.addEventListener("click", async (event) => {
+    const button = event.target instanceof Element ? event.target.closest("button[data-delete-history-row]") : null;
+    if (!button || !historyEditMode || !historyDraft) return;
+    const row = button.closest("tr");
+    if (!row) return;
+    const sourceRows = Array.isArray(row._groupRecords) ? row._groupRecords : [row];
+    const sources = sourceRows.map((sourceRow) => ({
+      fuelIndex: sourceRow.dataset.fuelIndex === "" ? -1 : Number(sourceRow.dataset.fuelIndex),
+      telemetryIndex: sourceRow.dataset.telemetryIndex === "" ? -1 : Number(sourceRow.dataset.telemetryIndex),
+    }));
+    const driver = row._record?.driver || row.dataset.driver || "motorista sem nome";
+    const groupedRow = Array.isArray(row._groupRecords) && row._groupRecords.length > 1;
+    const confirmation = groupedRow
+      ? `Tem certeza de que deseja excluir a linha agrupada de "${driver}"? Todos os ${sourceRows.length} registros dessa linha serão removidos do histórico.`
+      : `Tem certeza de que deseja excluir a linha de "${driver}"? Esta ação não pode ser desfeita.`;
+    if (!window.confirm(confirmation)) return;
+    button.disabled = true;
+    try {
+      const updatedDraft = removeHistorySampleRows(historyDraft, sources);
+      if (historyDraftStorageKey) sessionStorage.setItem(historyDraftStorageKey, JSON.stringify(updatedDraft));
+      historyDraft = updatedDraft;
+      render(historyDraft);
+    } catch (error) {
+      button.disabled = false;
+      showError(error instanceof Error ? error.message : "Não foi possível excluir a linha do histórico.");
+    }
+  });
+
   const editSampleCell = (cell) => {
     if (document.body.dataset.userRole !== "adm") return;
     if (historyId && !historyEditMode) return;
@@ -619,6 +662,7 @@ import {
   };
 
   document.querySelector("main table tbody")?.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("button[data-delete-history-row]")) return;
     const cell = event.target instanceof Element ? event.target.closest("td[data-editable-field]") : null;
     if (cell) editSampleCell(cell);
   });

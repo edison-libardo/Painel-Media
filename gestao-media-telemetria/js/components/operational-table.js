@@ -116,6 +116,7 @@
         row._groupRecords = group.rows;
         row._record = record;
         ["recordIndex", "fuelIndex", "telemetryIndex"].forEach((key) => { delete row.dataset[key]; });
+        const deleteButton = row.querySelector("button[data-delete-history-row]");
         Array.from(row.cells).forEach((cell) => {
           ["editableField", "editValue", "editKind"].forEach((key) => { delete cell.dataset[key]; });
           cell.removeAttribute("tabindex");
@@ -127,6 +128,7 @@
         driverCell.replaceChildren();
         const driverWrap = document.createElement("div");
         driverWrap.className = "flex items-center gap-2.5";
+        if (deleteButton) driverWrap.append(deleteButton);
         const toggle = document.createElement("button");
         toggle.type = "button";
         toggle.dataset.groupToggle = group.key;
