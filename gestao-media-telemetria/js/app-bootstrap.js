@@ -148,6 +148,7 @@ try {
             startPlayback();
           } else {
             completionAnimation.addEventListener("loadedmetadata", startPlayback, { once: true });
+            completionAnimation.load();
           }
         };
 
