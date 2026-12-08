@@ -1,0 +1,17 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../Farois_Libardo"
+		},
+		{
+			"path": "../Painel_CNPJ"
+		},
+		{
+			"path": "../Painel_Romano"
+		}
+	],
+	"settings": {}
+}
