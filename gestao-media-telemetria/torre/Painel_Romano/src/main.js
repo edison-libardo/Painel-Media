@@ -40,7 +40,7 @@ app.innerHTML = `
       <div class="brand-mark" aria-hidden="true">SPQR</div>
       <div>
         <p class="eyebrow">LIBARDO TRANSPORTES · CENTRAL DE OPERAÇÕES</p>
-        <h1>Painel Romano</h1>
+        <h1>Gerador de Mensagem</h1>
         <p class="subtitle">Da programação ao compartilhamento, sem perder tempo.</p>
       </div>
       <span class="laurel" aria-hidden="true">✦</span>
@@ -731,3 +731,17 @@ window.addEventListener("beforeunload", () => {
 
 renderLocationLinks();
 renderRecords();
+
+if (window.top !== window.self && "ResizeObserver" in window) {
+  const reportHostHeight = () => {
+    const height = Math.max(
+      document.documentElement.scrollHeight,
+      document.body.scrollHeight,
+    );
+    window.parent.postMessage({ type: "torre:resize", height }, window.location.origin);
+  };
+  const resizeObserver = new ResizeObserver(reportHostHeight);
+  resizeObserver.observe(document.documentElement);
+  resizeObserver.observe(document.body);
+  window.addEventListener("load", reportHostHeight);
+}

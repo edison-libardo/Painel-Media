@@ -33,7 +33,7 @@ const appendTorreNavigation = (pageName) => {
   const pages = [
     ["torre-cnpj.html", "Resumo CNPJ", "table_view"],
     ["torre-cnpj-volume.html", "Volume e preço", "monitoring"],
-    ["torre-romano.html", "Painel Romano", "local_shipping"],
+    ["torre-romano.html", "Gerador de Mensagem", "edit_note"],
   ];
   const menu = document.createElement("details");
   menu.className = "group relative";
