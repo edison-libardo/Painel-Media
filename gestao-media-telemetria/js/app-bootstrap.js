@@ -25,6 +25,8 @@ const pagesWithoutSharedStorage = new Set([
   "torre-romano.html",
 ]);
 
+const COMPLETION_ANIMATION_DURATION_MS = 5000;
+
 const appendTorreNavigation = (pageName) => {
   const navigationMenu = document.querySelector(".navigation-menu");
   const navigation = navigationMenu?.closest("details")?.parentElement;
@@ -107,15 +109,68 @@ try {
 
       const torreFrame = document.querySelector("iframe[data-torre-src]");
       if (torreFrame instanceof HTMLIFrameElement) {
+        const completionAnimation = document.getElementById("romano-success-animation");
+        let animationRequest = 0;
+        let animationHideTimeout;
+        const playCompletionAnimation = () => {
+          if (!(completionAnimation instanceof HTMLVideoElement)) return;
+
+          const request = ++animationRequest;
+          window.clearTimeout(animationHideTimeout);
+          completionAnimation.hidden = false;
+          const startPlayback = () => {
+            if (request !== animationRequest) return;
+            try {
+              completionAnimation.currentTime = 0;
+              completionAnimation.play().then(() => {
+                if (request !== animationRequest) return;
+                animationHideTimeout = window.setTimeout(() => {
+                  if (request === animationRequest) {
+                    completionAnimation.pause();
+                    completionAnimation.hidden = true;
+                  }
+                }, COMPLETION_ANIMATION_DURATION_MS);
+              }).catch((error) => {
+                if (request === animationRequest) {
+                  completionAnimation.pause();
+                  completionAnimation.hidden = true;
+                }
+                console.error("Não foi possível reproduzir a animação do gerador:", error);
+              });
+            } catch (error) {
+              completionAnimation.pause();
+              completionAnimation.hidden = true;
+              console.error("Não foi possível iniciar a animação do gerador:", error);
+            }
+          };
+
+          if (completionAnimation.readyState >= HTMLMediaElement.HAVE_METADATA) {
+            startPlayback();
+          } else {
+            completionAnimation.addEventListener("loadedmetadata", startPlayback, { once: true });
+          }
+        };
+
+        if (completionAnimation instanceof HTMLVideoElement) {
+          completionAnimation.addEventListener("error", () => {
+            completionAnimation.pause();
+            completionAnimation.hidden = true;
+            window.clearTimeout(animationHideTimeout);
+            console.error("Não foi possível carregar a animação do gerador:", completionAnimation.error);
+          });
+        }
+
         window.addEventListener("message", (event) => {
           if (
             event.origin !== window.location.origin
             || event.source !== torreFrame.contentWindow
-            || event.data?.type !== "torre:resize"
-            || !Number.isFinite(event.data.height)
           ) return;
 
-          torreFrame.style.height = `${Math.max(640, Math.ceil(event.data.height))}px`;
+          if (event.data?.type === "torre:resize" && Number.isFinite(event.data.height)) {
+            torreFrame.style.height = `${Math.max(640, Math.ceil(event.data.height))}px`;
+          } else if (event.data?.type === "romano:messages-ready") {
+            playCompletionAnimation();
+          }
         });
 
         const source = torreFrame.dataset.torreSrc;

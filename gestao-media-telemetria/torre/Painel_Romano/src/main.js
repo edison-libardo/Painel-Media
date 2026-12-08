@@ -308,7 +308,7 @@ function addRows(rows) {
       "Não encontrei linhas com cabeçalhos reconhecíveis. Revise o texto ou preencha uma linha manualmente.",
       "error",
     );
-    return;
+    return false;
   }
 
   records = [
@@ -328,6 +328,7 @@ function addRows(rows) {
     `${usableRows.length} ${usableRows.length === 1 ? "linha adicionada." : "linhas adicionadas."}${completeness}`,
     incompleteCount ? "error" : "success",
   );
+  return true;
 }
 
 function makeInput(record, index, key, label) {
@@ -608,7 +609,9 @@ async function runOcr(file) {
         referenceText: data.text,
       });
       if (foundRows.length) {
-        addRows(foundRows);
+        if (addRows(foundRows) && window.top !== window.self) {
+          window.parent.postMessage({ type: "romano:messages-ready" }, window.location.origin);
+        }
       } else {
         setStatus("A imagem foi lida, mas os cabeçalhos não foram associados às colunas. Confira o texto reconhecido e cole uma tabela com cabeçalhos.", "error");
       }
