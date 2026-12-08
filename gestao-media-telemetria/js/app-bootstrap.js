@@ -45,17 +45,20 @@ try {
           });
       }
 
-      const navigation = document.querySelector('nav[aria-label="Navega\u00e7\u00e3o principal"]');
-      if (navigation && access.role === "adm") {
+      const navigationMenu = document.querySelector(".navigation-menu");
+      if (navigationMenu && access.role === "adm") {
         [
           ["admin-users.html", "Gerenciar acessos"],
           ["migrar-dados.html", "Migrar dados"],
         ].forEach(([href, label]) => {
           const link = document.createElement("a");
           link.href = href;
-          link.className = "px-3 py-1.5 rounded-md text-gray-300 hover:text-white hover:bg-secondary/40 font-medium";
+          link.className = href === pageName
+            ? "flex items-center gap-2 rounded-md bg-secondary px-3 py-2 font-medium text-white"
+            : "flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white";
           link.textContent = label;
-          navigation.append(link);
+          if (href === pageName) link.setAttribute("aria-current", "page");
+          navigationMenu.append(link);
         });
       }
 
