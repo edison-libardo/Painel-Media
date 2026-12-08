@@ -923,3 +923,19 @@ td strong { color: #34414d; font-size: 10px; font-weight: 650; }
 .theme-dark .dashboard-tabs button:focus-visible,
 .theme-dark .station-table-controls select:focus-visible,
 .theme-dark .change-limit-control select:focus-visible { outline-color: rgb(112 173 255 / 45%); }
+
+html,
+body { background: transparent; }
+
+.app-layout {
+  display: block;
+  min-height: 0;
+}
+
+.app-sidebar,
+.topbar,
+.page-footer { display: none; }
+
+.app-content { background: transparent; }
+
+.page-shell { padding: 0 0 22px; }

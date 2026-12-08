@@ -1463,3 +1463,19 @@ input:focus-visible {
     flex-direction: column;
   }
 }
+
+html,
+body { background: transparent; }
+
+.app-layout {
+  display: block;
+  min-height: 0;
+}
+
+.app-sidebar,
+.topbar,
+.page-footer { display: none; }
+
+.app-content { background: transparent; }
+
+.page-shell { padding: 0 0 22px; }

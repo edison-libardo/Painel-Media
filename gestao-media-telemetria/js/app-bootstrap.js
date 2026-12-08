@@ -67,6 +67,27 @@ const appendTorreNavigation = (pageName) => {
   navigation.append(menu);
 };
 
+const initializeNavigationMenus = () => {
+  const navigation = document.querySelector("body > header nav");
+  if (!navigation) return;
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+
+    const clickedSummary = target instanceof Element
+      ? target.closest("nav > details > summary")
+      : null;
+    const clickedMenu = clickedSummary?.parentElement;
+
+    navigation.querySelectorAll(":scope > details[open]").forEach((menu) => {
+      if (!menu.contains(target) || (clickedSummary && menu !== clickedMenu)) {
+        menu.open = false;
+      }
+    });
+  });
+};
+
 try {
   const access = await requireUser();
   if (access) {
@@ -86,6 +107,17 @@ try {
 
       const torreFrame = document.querySelector("iframe[data-torre-src]");
       if (torreFrame instanceof HTMLIFrameElement) {
+        window.addEventListener("message", (event) => {
+          if (
+            event.origin !== window.location.origin
+            || event.source !== torreFrame.contentWindow
+            || event.data?.type !== "torre:resize"
+            || !Number.isFinite(event.data.height)
+          ) return;
+
+          torreFrame.style.height = `${Math.max(640, Math.ceil(event.data.height))}px`;
+        });
+
         const source = torreFrame.dataset.torreSrc;
         if (source) torreFrame.src = source;
       }
@@ -121,6 +153,7 @@ try {
       }
 
       appendTorreNavigation(pageName);
+      initializeNavigationMenus();
 
       const header = document.querySelector("body > header > div");
       if (header) {
