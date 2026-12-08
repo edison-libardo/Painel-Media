@@ -11,8 +11,60 @@ const pageScripts = {
   "rankings.html": () => import("./dashboard.js"),
   "historico.html": () => import("./history.js"),
   "comparativo.html": () => import("./comparison.js"),
+  "torre-cnpj.html": () => {},
+  "torre-cnpj-volume.html": () => {},
+  "torre-romano.html": () => {},
   "admin-users.html": () => import("./admin-users.js"),
   "migrar-dados.html": () => import("./migrate-data.js"),
+};
+
+const pagesWithoutSharedStorage = new Set([
+  "admin-users.html",
+  "torre-cnpj.html",
+  "torre-cnpj-volume.html",
+  "torre-romano.html",
+]);
+
+const appendTorreNavigation = (pageName) => {
+  const navigationMenu = document.querySelector(".navigation-menu");
+  const navigation = navigationMenu?.closest("details")?.parentElement;
+  if (!navigation || navigation.querySelector("[data-torre-navigation]")) return;
+
+  const pages = [
+    ["torre-cnpj.html", "Resumo CNPJ", "table_view"],
+    ["torre-cnpj-volume.html", "Volume e preço", "monitoring"],
+    ["torre-romano.html", "Painel Romano", "local_shipping"],
+  ];
+  const menu = document.createElement("details");
+  menu.className = "group relative";
+  menu.dataset.torreNavigation = "";
+  menu.open = pages.some(([href]) => href === pageName);
+
+  const summary = document.createElement("summary");
+  summary.className = "flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-medium text-white hover:bg-secondary/40";
+  summary.innerHTML = '<span class="material-symbols-outlined text-base" aria-hidden="true">account_tree</span><span>Torre</span><span class="material-symbols-outlined text-base" aria-hidden="true">expand_more</span>';
+
+  const links = document.createElement("div");
+  links.className = "absolute left-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-md border border-gray-700/60 bg-primary p-1 shadow-lg";
+  pages.forEach(([href, label, icon]) => {
+    const link = document.createElement("a");
+    link.href = href;
+    link.className = href === pageName
+      ? "flex items-center gap-2 rounded-md bg-secondary px-3 py-2 font-medium text-white"
+      : "flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white";
+    if (href === pageName) link.setAttribute("aria-current", "page");
+    const symbol = document.createElement("span");
+    symbol.className = "material-symbols-outlined text-base";
+    symbol.setAttribute("aria-hidden", "true");
+    symbol.textContent = icon;
+    const text = document.createElement("span");
+    text.textContent = label;
+    link.append(symbol, text);
+    links.append(link);
+  });
+
+  menu.append(summary, links);
+  navigation.append(menu);
 };
 
 try {
@@ -27,10 +79,16 @@ try {
         dashboard: ["index.html", "rankings.html"].includes(pageName),
         history: ["index.html", "rankings.html", "historico.html", "comparativo.html"].includes(pageName),
       };
-      if (pageScripts[pageName] && pageName !== "admin-users.html") {
+      if (pageScripts[pageName] && !pagesWithoutSharedStorage.has(pageName)) {
         await initializeSharedStorage(storageScope);
       }
       document.body.dataset.userRole = access.role;
+
+      const torreFrame = document.querySelector("iframe[data-torre-src]");
+      if (torreFrame instanceof HTMLIFrameElement) {
+        const source = torreFrame.dataset.torreSrc;
+        if (source) torreFrame.src = source;
+      }
 
       if (access.role !== "adm") {
         const currentUrl = new URL(window.location.href);
@@ -61,6 +119,8 @@ try {
           navigationMenu.append(link);
         });
       }
+
+      appendTorreNavigation(pageName);
 
       const header = document.querySelector("body > header > div");
       if (header) {

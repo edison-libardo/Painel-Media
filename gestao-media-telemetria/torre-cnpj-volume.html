@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Libardo Transportes — Torre | Volume e Preço</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/global.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body class="min-h-screen bg-light-surface text-light-on-surface font-body antialiased flex flex-col">
+  <header class="bg-primary text-on-primary sticky top-0 z-40 border-b border-secondary/40 shadow-sm">
+    <div class="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-y-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-headline text-lg font-black tracking-wider text-white">LIBARDO</span>
+          <span class="text-[10px] uppercase font-bold tracking-widest bg-secondary px-1.5 py-0.5 rounded text-gray-200">Transportes</span>
+        </div>
+        <p class="text-[11px] text-gray-400 font-label tracking-tight">Gestão de Frotas &amp; Telemetria Integrada</p>
+      </div>
+      <nav aria-label="Navegação principal" class="flex items-center pl-0 md:pl-4 border-l-0 md:border-l border-gray-700/60 text-sm">
+        <details class="group relative">
+          <summary class="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-medium text-white hover:bg-secondary/40">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">monitoring</span>
+            <span>Consumo/Telemetria</span>
+            <span class="material-symbols-outlined text-base" aria-hidden="true">expand_more</span>
+          </summary>
+          <div class="navigation-menu absolute left-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-md border border-gray-700/60 bg-primary p-1 shadow-lg">
+            <a href="index.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">table_chart</span><span>Amostragem de Dados</span></a>
+            <a href="rankings.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">analytics</span><span>Dashboards Top 10</span></a>
+            <a href="historico.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">history</span><span>Histórico</span></a>
+            <a href="comparativo.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">compare_arrows</span><span>Comparativo</span></a>
+          </div>
+        </details>
+      </nav>
+    </div>
+  </header>
+  <main class="flex-1 p-4 sm:p-6 max-w-[1720px] w-full mx-auto flex flex-col gap-4">
+    <section>
+      <h1 class="font-headline text-2xl font-bold text-primary">Torre · Análise de volume e preço por litro</h1>
+      <p class="mt-1 text-sm text-light-on-surface-variant">Análise de abastecimentos por CNPJ e posto.</p>
+    </section>
+    <iframe
+      class="w-full flex-1 rounded-lg border border-light-outline bg-white shadow-sm"
+      title="Painel de análise de volume e preço por litro"
+      data-torre-src="/torre/Painel_CNPJ/page2.html"
+      loading="lazy"
+      style="height: 78vh; min-height: 640px;"
+    ></iframe>
+  </main>
+  <footer class="mt-auto border-t border-light-outline bg-white py-3 px-6 text-xs text-light-on-surface-variant flex items-center justify-between">
+    <span class="font-bold text-primary">Libardo Transportes</span>
+    <span>Torre · Volume e preço</span>
+  </footer>
+  <script type="module" src="js/app-bootstrap.js"></script>
+</body>
+</html>

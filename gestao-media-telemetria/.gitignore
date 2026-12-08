@@ -3,6 +3,7 @@ Thumbs.db
 *.log
 node_modules/
 /dist/
+/public/torre/Painel_Romano/
 .env*
 *service-account*.json
 .venv/

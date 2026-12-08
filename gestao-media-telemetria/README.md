@@ -31,6 +31,7 @@ O painel não baixa backups automaticamente; use o botão **Backup** para baixar
 - Salvamento automático no navegador, sem downloads de backup após alterações; há opção para baixar um backup JSON manualmente ou restaurar um arquivo existente.
 - A página **Histórico** permite salvar snapshots mensais locais, renomeá-los, visualizá-los e editar todas as colunas de um snapshot. No modo de edição, também é possível excluir linhas com confirmação; os indicadores são recalculados e as alterações são salvas no próprio histórico sem modificar os dados atuais do painel.
 - A página **Comparativo** compara dois históricos salvos com cartões de KPI por métrica, mostrando o período de referência, o anterior e a variação absoluta; inclui rankings Top 10 responsivos vinculados aos mesmos motoristas do período anterior e distribuição das cinco faixas de notas de telemetria com barras proporcionais.
+- O menu **Torre**, ao lado de **Consumo/Telemetria**, reúne as páginas de resumo CNPJ, volume/preço por litro e Painel Romano. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, exibindo cada aplicação isolada em um quadro responsivo.
 
 - Ao ordenar **Média Real**, motoristas agrupados são posicionados pela média total exibida na linha consolidada; os detalhes das placas não alteram a posição do grupo.
 
@@ -60,6 +61,11 @@ gestao-media-telemetria/
 │   └── comparison.js
 ├── public/
 │   └── _redirects
+├── public/torre/Painel_CNPJ/
+│   └── arquivos estáticos originais do painel CNPJ
+├── torre/Painel_Romano/
+│   ├── src/
+│   └── configuração, dependências e testes da aplicação
 ├── scripts/
 │   ├── open_panel.ps1
 │   └── truckpag_pdf.py
@@ -70,6 +76,9 @@ gestao-media-telemetria/
 ├── rankings.html
 ├── historico.html
 ├── comparativo.html
+├── torre-cnpj.html
+├── torre-cnpj-volume.html
+├── torre-romano.html
 ├── requirements.txt
 ├── postcss.config.cjs
 ├── tailwind.config.cjs
@@ -87,7 +96,9 @@ npm install
 npm run dev
 ```
 
-Para validar a publicação de produção, execute `npm run build`. O resultado e os assets prontos para publicação ficam em `dist/`; o Netlify executa esse build por meio de `netlify.toml`. Tailwind CSS e os gráficos são compilados localmente. Fontes, PDF.js e a biblioteca de leitura Excel continuam sendo carregados sob demanda ou de CDNs. Os arquivos importados permanecem no navegador utilizado.
+Para validar a publicação de produção, execute `npm run build`. O comando gera o HTML único do Painel Romano em sua pasta de build e o copia para `public/torre/Painel_Romano/` antes de gerar o painel principal em `dist/`; o Vite publica então as aplicações da Torre em `dist/torre/`. Os arquivos do CNPJ são publicados diretamente de `public/torre/Painel_CNPJ/`. O `npm install` executado na raiz instala as dependências necessárias para ambos os painéis, sem depender de `node_modules` pré-existentes nas pastas copiadas nem de builds prévios. O Netlify usa esse build por meio de `netlify.toml`. Tailwind CSS e os gráficos são compilados localmente. Fontes, PDF.js e a biblioteca de leitura Excel continuam sendo carregados sob demanda ou de CDNs. Os arquivos importados permanecem no navegador utilizado.
+
+As páginas Torre são `torre-cnpj.html`, `torre-cnpj-volume.html` e `torre-romano.html`. Como as aplicações originais ficam em iframes de mesma origem, os estilos e o estado local delas permanecem isolados do layout Libardo. O bootstrap exige usuário autenticado antes de carregar cada iframe; o acesso direto às páginas publicadas redireciona ao wrapper correspondente. As telas Torre não inicializam os dados compartilhados do painel Consumo/Telemetria.
 
 ## Importação
 
