@@ -345,20 +345,34 @@
         throw new Error("Os arquivos salvos localmente estão incompletos. Limpe os dados e importe novamente.");
       }
     }
-    const activeSource = snapshot.activeSource ?? "legacy";
-    if (activeSource !== "legacy" && activeSource !== "assinando") {
-      throw new Error("A origem dos dados salvos localmente é inválida. Limpe os dados e importe novamente.");
-    }
-    return { ...snapshot, activeSource };
+    return snapshot;
   }
 
-  function saveAnalysisFile(kind, fileName, text, activeSource) {
+  function saveAnalysisFile(kind, fileName, text) {
     const snapshot = readSavedAnalysis();
     snapshot.files[kind] = { fileName, text };
-    if (activeSource) snapshot.activeSource = activeSource;
+    delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+  }
+
+  function createEmptyLocations() {
+    return {
+      byId: new Map(),
+      platesById: new Map(),
+      stationCities: new Map(),
+      internalEntries: new Map(),
+      detailedEntries: [],
+      priceEntries: [],
+    };
+  }
+
+  function restoreAssinandoFile(savedFile) {
+    const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
+    return Array.isArray(savedFile.records)
+      ? restoreAssinandoDataset(savedFile.records)
+      : restoreAssinandoDataset(createAssinandoDataset(savedFile.text).records);
   }
 
   function saveAssinandoFile(fileName, records) {
@@ -367,7 +381,7 @@
       fileName,
       records: records.map(({ sourceColumns, line }) => ({ sourceColumns, line })),
     };
-    snapshot.activeSource = "assinando";
+    delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
@@ -1101,11 +1115,12 @@
     const initialUiState = readUiState();
     const [transactions, setTransactions] = useState(null);
     const [locations, setLocations] = useState(null);
+    const [legacyTransactions, setLegacyTransactions] = useState(null);
+    const [legacyLocations, setLegacyLocations] = useState(null);
     const [transactionFile, setTransactionFile] = useState("");
     const [analyticFile, setAnalyticFile] = useState("");
     const [assinandoFile, setAssinandoFile] = useState("");
     const [assinandoSummary, setAssinandoSummary] = useState(null);
-    const [activeSource, setActiveSource] = useState("legacy");
     const [changeRowLimit, setChangeRowLimit] = useState("10");
     const [changeColorOrder, setChangeColorOrder] = useState("green-red");
     const [changeSortMode, setChangeSortMode] = useState("variation");
@@ -1160,52 +1175,55 @@
         try {
           const snapshot = readSavedAnalysis();
           const restoreErrors = [];
-          if (snapshot.activeSource === "assinando") {
-            setActiveSource("assinando");
-            const savedFile = snapshot.files.assinando;
-            if (!savedFile) {
-              throw new Error("O arquivo Assinando ativo não foi encontrado no armazenamento local.");
-            }
+          setAssinandoSummary(null);
+          setAssinandoFile("");
+          let restoredTransactions = null;
+          let restoredLocations = null;
+          let restoredDashboardTransactions = null;
+          let restoredDashboardLocations = null;
+          for (const kind of ["transactions", "analytic"]) {
+            const savedFile = snapshot.files[kind];
+            if (!savedFile) continue;
             try {
-              const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
-              const dataset = Array.isArray(savedFile.records)
-                ? restoreAssinandoDataset(savedFile.records)
-                : restoreAssinandoDataset(createAssinandoDataset(savedFile.text).records);
-              if (cancelled) return;
-              setTransactions(dataset.transactions);
-              setLocations(dataset.locations);
-              setAssinandoFile(savedFile.fileName);
+              if (kind === "transactions") {
+                restoredTransactions = parseTransactionFile(savedFile.text);
+                setTransactionFile(savedFile.fileName);
+              } else {
+                restoredLocations = parseAnalyticFile(savedFile.text);
+                setAnalyticFile(savedFile.fileName);
+              }
+            } catch (error) {
+              const name = kind === "transactions" ? "transações" : "analítico";
+              restoreErrors.push(
+                `Não foi possível restaurar o CSV de ${name}: ${error instanceof Error ? error.message : "arquivo inválido."}`,
+              );
+            }
+          }
+          restoredDashboardTransactions = restoredTransactions;
+          restoredDashboardLocations = restoredLocations;
+          const savedAssinando = snapshot.files.assinando;
+          if (savedAssinando) {
+            try {
+              const dataset = restoreAssinandoFile(savedAssinando);
+              const merged = window.PainelAssinando.mergeAssinandoDataset(
+                restoredTransactions ?? [],
+                restoredLocations ?? createEmptyLocations(),
+                dataset,
+              );
+              restoredDashboardTransactions = merged.transactions;
+              restoredDashboardLocations = merged.locations;
+              setAssinandoFile(savedAssinando.fileName);
               setAssinandoSummary(dataset.summary);
-              setTransactionFile(snapshot.files.transactions?.fileName ?? "");
-              setAnalyticFile(snapshot.files.analytic?.fileName ?? "");
             } catch (error) {
               restoreErrors.push(
                 `Não foi possível restaurar o CSV Assinando: ${error instanceof Error ? error.message : "arquivo inválido."}`,
               );
             }
-          } else {
-            setActiveSource("legacy");
-            setAssinandoSummary(null);
-            setAssinandoFile(snapshot.files.assinando?.fileName ?? "");
-            for (const kind of ["transactions", "analytic"]) {
-              const savedFile = snapshot.files[kind];
-              if (!savedFile) continue;
-              try {
-                if (kind === "transactions") {
-                  setTransactions(parseTransactionFile(savedFile.text));
-                  setTransactionFile(savedFile.fileName);
-                } else {
-                  setLocations(parseAnalyticFile(savedFile.text));
-                  setAnalyticFile(savedFile.fileName);
-                }
-              } catch (error) {
-                const name = kind === "transactions" ? "transações" : "analítico";
-                restoreErrors.push(
-                  `Não foi possível restaurar o CSV de ${name}: ${error instanceof Error ? error.message : "arquivo inválido."}`,
-                );
-              }
-            }
           }
+          setLegacyTransactions(restoredTransactions);
+          setLegacyLocations(restoredLocations);
+          setTransactions(restoredDashboardTransactions);
+          setLocations(restoredDashboardLocations);
           if (!cancelled) setErrors(restoreErrors);
         } catch (error) {
           if (!cancelled) {
@@ -1321,15 +1339,7 @@
         .filter(([uf]) => region === "TODAS" || uf === region)
         .map(([uf, ranked]) => ({ uf, stations: ranked.slice(0, 3) }))
         .sort((first, second) => first.uf.localeCompare(second.uf, "pt-BR"));
-      const transactionDetails = activeSource === "legacy"
-        ? createDetailedSummary(enriched, includeUtilities)
-        : null;
-      const analyticDetails = activeSource === "legacy"
-        ? createDetailedSummary(locations.detailedEntries, includeUtilities)
-        : null;
-      const assinandoDetails = activeSource === "assinando"
-        ? createDetailedSummary(locations.detailedEntries, includeUtilities)
-        : null;
+      const consolidatedDetails = createDetailedSummary(enriched, includeUtilities);
       return {
         total,
         visibleStations,
@@ -1345,16 +1355,9 @@
         windowStart: recent.windowStart,
         windowEnd: recent.windowEnd,
         availableStations: stations.length,
-        details: {
-          transactions: transactionDetails,
-          analytic: analyticDetails,
-          assinando: assinandoDetails,
-        },
-        divergences: activeSource === "assinando"
-          ? null
-          : createDivergenceReport(transactionDetails, analyticDetails),
+        details: consolidatedDetails,
       };
-    }, [transactions, locations, fuel, cnpj, region, includeUtilities, activeSource]);
+    }, [transactions, locations, fuel, cnpj, region, includeUtilities]);
 
     async function handleUpload(kind, event) {
       const file = event.currentTarget.files?.[0];
@@ -1366,22 +1369,25 @@
         const text = await decodeFile(file);
         if (kind === "assinando") {
           const snapshot = readSavedAnalysis();
-          const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
-          let previousEntries = [];
-          if (snapshot.files.assinando) {
-            const savedFile = snapshot.files.assinando;
-            const previousDataset = Array.isArray(savedFile.records)
-              ? restoreAssinandoDataset(savedFile.records)
-              : createAssinandoDataset(savedFile.text);
-            previousEntries = previousDataset.records;
-          }
+          const { createAssinandoDataset, mergeAssinandoDataset } = window.PainelAssinando;
+          const previousEntries = snapshot.files.assinando
+            ? restoreAssinandoFile(snapshot.files.assinando).records
+            : [];
           const dataset = createAssinandoDataset(text, previousEntries);
+          const baseTransactions = snapshot.files.transactions
+            ? parseTransactionFile(snapshot.files.transactions.text)
+            : legacyTransactions ?? [];
+          const baseLocations = snapshot.files.analytic
+            ? parseAnalyticFile(snapshot.files.analytic.text)
+            : legacyLocations ?? createEmptyLocations();
+          const merged = mergeAssinandoDataset(baseTransactions, baseLocations, dataset);
           saveAssinandoFile(file.name, dataset.records);
-          setTransactions(dataset.transactions);
-          setLocations(dataset.locations);
+          setTransactions(merged.transactions);
+          setLocations(merged.locations);
           setAssinandoFile(file.name);
           setAssinandoSummary(dataset.summary);
-          setActiveSource("assinando");
+          setTransactionFile(snapshot.files.transactions?.fileName ?? transactionFile);
+          setAnalyticFile(snapshot.files.analytic?.fileName ?? analyticFile);
           setActiveTab("analysis");
           setCnpj("TODOS");
           setRegion("TODAS");
@@ -1392,43 +1398,36 @@
           ? parseTransactionFile(text)
           : parseAnalyticFile(text);
         const snapshot = readSavedAnalysis();
-        let nextTransactions = null;
-        let nextLocations = null;
-        let nextTransactionFile = "";
-        let nextAnalyticFile = "";
-        if (kind === "transactions") {
-          nextTransactions = parsed;
-          nextTransactionFile = file.name;
-          if (activeSource === "legacy" && locations) {
-            nextLocations = locations;
-            nextAnalyticFile = analyticFile;
-          } else if (snapshot.files.analytic) {
-            nextLocations = parseAnalyticFile(snapshot.files.analytic.text);
-            nextAnalyticFile = snapshot.files.analytic.fileName;
-          }
-        } else {
-          nextLocations = parsed;
-          nextAnalyticFile = file.name;
-          if (activeSource === "legacy" && transactions) {
-            nextTransactions = transactions;
-            nextTransactionFile = transactionFile;
-          } else if (snapshot.files.transactions) {
-            nextTransactions = parseTransactionFile(snapshot.files.transactions.text);
-            nextTransactionFile = snapshot.files.transactions.fileName;
-          }
-        }
+        const transactionText = kind === "transactions" ? text : snapshot.files.transactions?.text;
+        const analyticText = kind === "analytic" ? text : snapshot.files.analytic?.text;
+        const nextLegacyTransactions = transactionText
+          ? kind === "transactions" ? parsed : parseTransactionFile(transactionText)
+          : legacyTransactions;
+        const nextLegacyLocations = analyticText
+          ? kind === "analytic" ? parsed : parseAnalyticFile(analyticText)
+          : legacyLocations;
+        const baseTransactions = nextLegacyTransactions ?? [];
+        const baseLocations = nextLegacyLocations ?? createEmptyLocations();
+        const savedAssinando = snapshot.files.assinando;
+        const assinandoDataset = savedAssinando ? restoreAssinandoFile(savedAssinando) : null;
+        const merged = assinandoDataset
+          ? window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, assinandoDataset)
+          : { transactions: baseTransactions, locations: baseLocations };
 
         try {
-          saveAnalysisFile(kind, file.name, text, "legacy");
+          saveAnalysisFile(kind, file.name, text);
         } catch (error) {
           const message = error instanceof Error ? error.message : "Falha ao salvar os dados neste navegador.";
           setErrors([`Arquivo carregado, mas não salvo localmente: ${message}`]);
         }
-        setTransactions(nextTransactions);
-        setLocations(nextLocations);
-        setTransactionFile(nextTransactionFile);
-        setAnalyticFile(nextAnalyticFile);
-        setActiveSource("legacy");
+        setLegacyTransactions(nextLegacyTransactions);
+        setLegacyLocations(nextLegacyLocations);
+        setTransactions(nextLegacyTransactions || assinandoDataset ? merged.transactions : null);
+        setLocations(nextLegacyLocations || assinandoDataset ? merged.locations : null);
+        setTransactionFile(kind === "transactions" ? file.name : snapshot.files.transactions?.fileName ?? transactionFile);
+        setAnalyticFile(kind === "analytic" ? file.name : snapshot.files.analytic?.fileName ?? analyticFile);
+        setAssinandoFile(savedAssinando?.fileName ?? "");
+        setAssinandoSummary(assinandoDataset?.summary ?? null);
         setCnpj("TODOS");
         setRegion("TODAS");
       } catch (error) {
@@ -1442,11 +1441,12 @@
     function reset() {
       setTransactions(null);
       setLocations(null);
+      setLegacyTransactions(null);
+      setLegacyLocations(null);
       setTransactionFile("");
       setAnalyticFile("");
       setAssinandoFile("");
       setAssinandoSummary(null);
-      setActiveSource("legacy");
       try {
         localStorage.removeItem(STORAGE_KEY);
         setErrors([]);
@@ -1458,9 +1458,7 @@
       setRegion("TODAS");
     }
 
-    const ready = Boolean(transactions && locations && (
-      activeSource === "assinando" ? assinandoFile : transactionFile && analyticFile
-    ));
+    const ready = Boolean(transactions && locations && transactionFile && analyticFile);
     const recentDescription = computed?.windowStart && computed?.windowEnd
       ? `${formatDate(computed.windowStart)} a ${formatDate(computed.windowEnd)}`
       : "Sem datas válidas no arquivo";
@@ -1552,11 +1550,11 @@
           h("div", { className: "section-intro" },
             h("div", null,
               h("p", { className: "eyebrow" }, "FONTE DOS DADOS"),
-              h("h2", null, "Selecione a origem dos dados"),
-              h("p", null, "Transações e Analítico são usados em conjunto; Assinando é uma origem independente. Os arquivos são processados localmente.")),
+              h("h2", null, "Consolide os arquivos"),
+              h("p", null, "Transações e Analítico compõem a base; Assinando é acrescentado ao mesmo painel. Os arquivos são processados localmente.")),
             h("span", { className: `data-status${ready ? " is-ready" : ""}` },
               h("i", { "aria-hidden": true }),
-              ready ? activeSource === "assinando" ? "Assinando ativo" : "Dados prontos" : "Aguardando arquivos")),
+              ready ? "Dados consolidados" : "Aguardando Transações e Analítico")),
           h("div", { className: "upload-grid" },
             h(UploadCard, {
               title: "Transações",
@@ -1584,7 +1582,7 @@
             })),
           loading ? h("p", { className: "inline-message" },
             `Lendo arquivo ${loading === "transactions" ? "de transações" : loading === "analytic" ? "analítico" : "Assinando"}...`) : null,
-          activeSource === "assinando" && assinandoSummary
+          assinandoSummary
             ? h("p", {
                 className: assinandoSummary.ignoredProducts.length || assinandoSummary.unmatchedStations.length
                   ? "warning-message"
@@ -1592,8 +1590,8 @@
                 role: "status",
               },
                 assinandoSummary.addedRows === null
-                  ? `${integer.format(assinandoSummary.importedRows)} abastecimentos únicos Assinando restaurados do armazenamento local.`
-                  : `${integer.format(assinandoSummary.addedRows)} abastecimentos novos adicionados; ${integer.format(assinandoSummary.duplicateRows)} duplicados ignorados; ${integer.format(assinandoSummary.importedRows)} registros únicos acumulados.`,
+                  ? `${integer.format(assinandoSummary.importedRows)} abastecimentos Assinando restaurados e incluídos no consolidado.`
+                  : `${integer.format(assinandoSummary.addedRows)} abastecimentos Assinando novos adicionados ao consolidado; ${integer.format(assinandoSummary.duplicateRows)} duplicados ignorados; ${integer.format(assinandoSummary.importedRows)} registros únicos acumulados.`,
                 assinandoSummary.ignoredProducts.length
                   ? ` ${integer.format(assinandoSummary.ignoredProducts.length)} linha(s) ignorada(s) por produto fora dos filtros Diesel/Arla 32 (${Array.from(new Set(assinandoSummary.ignoredProducts.map(({ product }) => product))).slice(0, 5).join(", ")}).`
                   : "",
@@ -1625,12 +1623,10 @@
               }, "Detalhado"))
           : null,
         ready && activeTab === "detailed"
-        ? h("section", { className: "detailed-report", "aria-label": "Detalhamento da origem importada" },
+        ? h("section", { className: "detailed-report", "aria-label": "Detalhamento dos abastecimentos consolidados" },
               h("div", { className: "detailed-toolbar" },
               h("p", { className: "detailed-intro" },
-                activeSource === "assinando"
-                  ? "Os dados Assinando são exibidos uma única vez. Os totais incluem Diesel e Arla 32 e são detalhados por placa e motorista."
-                  : "Os relatórios são exibidos em blocos separados. Os totais incluem diesel e Arla 32 e são detalhados por placa e motorista."),
+                "Os totais consolidados incluem Diesel e Arla 32 e são detalhados por placa e motorista."),
                 h("label", { className: "marker-option detailed-marker-option" },
                   h("span", { className: "marker-filter-label" }, "Marcador"),
                   h("input", {
@@ -1640,24 +1636,11 @@
                     "aria-label": "Incluir placas do marcador utilitarios",
                   }),
                   h("span", null, "utilitarios"))),
-              activeSource === "assinando"
-                ? h(DetailedSourcePanel, {
-                    title: "Assinando",
-                    summary: computed.details.assinando,
-                    contentId: "assinando-detail-content",
-                  })
-                : h(React.Fragment, null,
-                    h(DetailedSourcePanel, {
-                      title: "Transações",
-                      summary: computed.details.transactions,
-                      contentId: "transactions-detail-content",
-                    }),
-                    h(DetailedSourcePanel, {
-                      title: "Analítico",
-                      summary: computed.details.analytic,
-                      contentId: "analytic-detail-content",
-                    }),
-                    h(DivergencePanel, { report: computed.divergences })))
+              h(DetailedSourcePanel, {
+                title: "Abastecimentos consolidados",
+                summary: computed.details,
+                contentId: "consolidated-detail-content",
+              }))
           : null,
         ready && activeTab === "states"
           ? h("section", { className: "state-volume-report", "aria-label": "Volume por estado" },
@@ -1701,7 +1684,7 @@
           ? h("section", { className: "empty-dashboard" },
               h("span", { className: "empty-mark", "aria-hidden": true }, "↑"),
               h("h2", null, "Seu painel aparece aqui"),
-              h("p", null, "Importe Transações e Analítico em conjunto ou selecione o CSV Assinando como uma origem independente."))
+              h("p", null, "Importe Transações e Analítico para abrir o painel; depois, adicione Assinando para incluir seus dados no mesmo consolidado."))
           : h(React.Fragment, null,
               h("section", { className: "filter-row", "aria-label": "Filtros do painel" },
                 h("div", { className: "filter-control" },
@@ -1719,8 +1702,8 @@
                   },
                     h("option", { value: "TODOS" }, "Todas as filiais"),
                     computed.cnpjs.map((value) => h("option", { value, key: value }, value))),
-                  activeSource === "assinando"
-                    ? h("span", { className: "filter-help" }, "O CSV Assinando não informa CNPJ.")
+                  assinandoFile
+                    ? h("span", { className: "filter-help" }, "Abastecimentos Assinando não têm CNPJ e entram apenas em Todas as filiais.")
                     : null),
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "region-filter" }, "UF / região"),
@@ -1746,10 +1729,8 @@
 
               h(PriceChangePanel, {
                 changes: computed.priceChanges,
-                hasHistoryFile: activeSource === "assinando"
-                  ? Boolean(locations && assinandoFile)
-                  : Boolean(locations && analyticFile),
-                sourceLabel: activeSource === "assinando" ? "CSV Assinando" : "CSV analítico",
+                hasHistoryFile: Boolean(locations && (analyticFile || assinandoFile)),
+                sourceLabel: "arquivos consolidados",
                 cnpj,
                 rowLimit: changeRowLimit,
                 onRowLimitChange: setChangeRowLimit,
@@ -1913,13 +1894,9 @@
                   : h("p", { className: "table-empty" }, "Não há transações com data válida no mês completo."))),
 
               h("p", { className: "method-note" },
-                "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente da origem selecionada para cada posto no mês completo. ",
-                activeSource === "assinando"
-                  ? "A cidade/UF é conciliada pelo nome do posto com o cadastro CNPJ fornecido; postos sem correspondência permanecem identificados como não conciliados. "
-                  : "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento. ",
-                activeSource === "assinando"
-                  ? "A origem Assinando não informa CNPJ de filial e não é somada aos relatórios Transações e Analítico."
-                  : "A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ, pois esse relatório não contém o CNPJ da filial.")),
+                "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente do consolidado para cada posto no mês completo. ",
+                "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento; no Assinando, é conciliada pelo nome do posto. Postos sem correspondência permanecem não conciliados. ",
+                "Assinando não informa CNPJ de filial e é considerado apenas em Todas as filiais. A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ.")),
 
         h("footer", { className: "page-footer" },
           h("span", null, "FROTA / GESTÃO"),

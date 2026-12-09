@@ -11,6 +11,7 @@ const module = { exports: {} };
 runInNewContext(source, { module, exports: module.exports });
 const {
   createAssinandoDataset,
+  mergeAssinandoDataset,
   parseAssinandoFile,
   parseNumber,
   restoreAssinandoDataset,
@@ -128,6 +129,32 @@ test("converts the source into the dashboard model without duplicating its recor
   assert.equal(dataset.locations.priceEntries.length, 1);
   assert.equal(dataset.transactions[0].fuel, "arla");
   assert.equal(dataset.locations.stationCities.get("MINAS GERAIS").size, 1);
+});
+
+test("adds Assinando to existing transactions and analytic locations", () => {
+  const assinando = createAssinandoDataset(`${header}\n${csvRow()}`);
+  const existingTransaction = { id: "legacy-transaction", quantity: 20, value: 140 };
+  const existingLocation = { city: "Cidade existente", uf: "SP" };
+  const existingLocations = {
+    byId: new Map([["legacy-transaction", existingLocation]]),
+    platesById: new Map([["legacy-transaction", "LEG1A23"]]),
+    stationCities: new Map([["POSTO EXISTENTE", new Map([["Cidade existente|SP", existingLocation]])]]),
+    internalEntries: new Map(),
+    detailedEntries: [{ id: "legacy-detail" }],
+    priceEntries: [{ id: "legacy-price" }],
+  };
+
+  const merged = mergeAssinandoDataset([existingTransaction], existingLocations, assinando);
+
+  assert.equal(merged.transactions.length, 2);
+  assert.equal(merged.transactions[0], existingTransaction);
+  assert.equal(merged.transactions[1].id, assinando.transactions[0].id);
+  assert.equal(merged.locations.byId.get("legacy-transaction"), existingLocation);
+  assert.equal(merged.locations.byId.get(assinando.transactions[0].id).uf, "MG");
+  assert.equal(merged.locations.platesById.get(assinando.transactions[0].id), "ABC1D23");
+  assert.equal(merged.locations.stationCities.has("POSTO EXISTENTE"), true);
+  assert.equal(merged.locations.priceEntries.length, 2);
+  assert.equal(merged.locations.detailedEntries.length, 2);
 });
 
 test("accumulates only new rows across imports and restores normalized records", () => {

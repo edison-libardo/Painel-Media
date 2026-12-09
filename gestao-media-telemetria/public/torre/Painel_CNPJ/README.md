@@ -162,9 +162,9 @@ Transacao;Estabelecimento;Cidade;Placa;Motorista;Litragem;Combustivel;Preco Tran
 
 O sistema aceita ponto e vírgula como separador, ignora linhas de totais e rejeita litros não positivos ou valores inválidos.
 
-### Origem alternativa: Assinando
+### Arquivo adicional: Assinando
 
-O painel também aceita um CSV **Assinando** com as colunas na ordem A–K:
+Além de **Transações** e **Analítico**, o painel aceita um CSV **Assinando** com as colunas na ordem A–K. Transações e Analítico continuam obrigatórios para abrir os painéis; Assinando é opcional e seus abastecimentos são acrescentados ao mesmo consolidado.
 
 | Coluna | Campo | Uso |
 | --- | --- | --- |
@@ -181,15 +181,15 @@ O painel também aceita um CSV **Assinando** com as colunas na ordem A–K:
 
 O preço por litro de cada linha é calculado como `Valor ÷ Quantidade`. A data aceita `DD/MM/AAAA` com horário opcional, incluindo segundos. São reconhecidos delimitadores ponto e vírgula ou vírgula, números decimais com ponto ou vírgula e campos entre aspas.
 
-**Assinando é uma origem independente:** seus registros não são somados nem comparados com Transações/Analítico para evitar dupla contagem entre relatórios. Dentro da origem Assinando, cada registro é deduplicado pela combinação de todas as colunas A–K; C, D e K continuam sem efeito nos cálculos, mas diferenças nelas representam registros distintos. Novas importações acrescentam apenas registros inéditos ao conjunto local. O conjunto é restaurado ao reabrir a página e permanece salvo até **Limpar dados**. Importar Assinando ativa essa origem sem substituir os dois arquivos anteriores; importar Transações ou Analítico volta ao modo conjunto. O cadastro de postos mantém somente nome, cidade e UF necessários à conciliação, sem expor CNPJ ou e-mail na interface.
+O painel soma os registros Assinando aos abastecimentos de Transações nos indicadores e detalhes. O Analítico continua servindo para enriquecer a localização e o histórico de preço dos registros de Transações; não é somado novamente como uma terceira cópia. Linhas Assinando não informam CNPJ e, por isso, entram em **Todas as filiais**, mas não em uma filial específica. Dentro dos arquivos Assinando, cada registro é deduplicado pela combinação de todas as colunas A–K; C, D e K continuam sem efeito nos cálculos, mas diferenças nelas representam registros distintos. Novas importações acrescentam apenas registros inéditos ao conjunto local. Os dados são restaurados ao reabrir a página e permanecem salvos até **Limpar dados**. Adicionar Assinando ou substituir Transações/Analítico mantém as outras planilhas carregadas. O cadastro de postos mantém somente nome, cidade e UF necessários à conciliação, sem expor CNPJ ou e-mail na interface.
 
 O nome do posto é comparado sem diferença de acentos, caixa e prefixo `POSTO`. Nomes sem correspondência permanecem na análise com cidade/UF não identificadas e são listados como aviso. Linhas de produtos fora de Diesel/Arla 32 são ignoradas e contabilizadas; datas, valores, quantidades, postos ou unidades inválidos interrompem a importação e preservam os dados válidos já carregados. Linhas repetidas dentro do mesmo arquivo ou de importações anteriores são ignoradas, e a tela informa quantas linhas novas foram acrescentadas e quantas duplicatas foram descartadas.
 
-Na página de análise:
+Na página de análise, os dados de preço do CSV Analítico e do Assinando são apresentados juntos:
 
-- **Melhor/pior preço por UF:** considera literalmente o menor e o maior `Preco Transacao` encontrados por UF no CSV analítico.
-- **TOP 3 por UF:** usa `Preco Transacao` e a data/hora do CSV analítico. Para cada posto, considera o mês completo e seleciona a transação mais recente desse mês.
-- **Variação do preço por posto:** compara a última transação do posto no CSV analítico com a ocorrência anterior que tenha preço diferente.
+- **Melhor/pior preço por UF:** considera o menor e o maior preço por litro encontrado por UF nos arquivos Analítico e Assinando.
+- **TOP 3 por UF:** usa o preço e a data/hora disponíveis nos dois arquivos. Para cada posto, considera o mês completo e seleciona o abastecimento mais recente desse mês.
+- **Variação do preço por posto:** compara a última transação do posto com a ocorrência anterior que tenha preço diferente.
 
 ## Combustíveis da análise
 
@@ -222,7 +222,7 @@ Exemplo:
 - `Todas as filiais`: soma todas as filiais.
 - `27.736.323/0002-85`: soma somente essa filial.
 
-Como o CSV analítico não possui CNPJ, ele não é usado para selecionar filial em tabelas provenientes desse arquivo. Também por isso, a comparação de variação de preço não muda ao alterar o CNPJ.
+O CSV Analítico não possui CNPJ e Assinando também não informa a filial; esses dados não são usados para selecionar uma filial específica. A comparação de variação de preço não muda ao alterar o CNPJ.
 
 ### UF / região
 

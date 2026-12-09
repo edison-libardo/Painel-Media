@@ -366,8 +366,12 @@ function parseAssinandoFile(text) {
 }
 
 function createAssinandoDatasetFromEntries(entries, summary) {
+  const byId = new Map();
+  const platesById = new Map();
   const stationCities = new Map();
   for (const entry of entries) {
+    byId.set(entry.id, { city: entry.city, uf: entry.uf });
+    if (entry.plate) platesById.set(entry.id, entry.plate);
     if (entry.uf === "N/D") continue;
     const locations = stationCities.get(entry.stationKey) ?? new Map();
     locations.set(`${entry.city}|${entry.uf}`, { city: entry.city, uf: entry.uf });
@@ -382,8 +386,8 @@ function createAssinandoDatasetFromEntries(entries, summary) {
     records: entries,
     transactions: entries.map(({ location, sourceColumns, ...entry }) => entry),
     locations: {
-      byId: new Map(),
-      platesById: new Map(),
+      byId,
+      platesById,
       stationCities,
       internalEntries: new Map(),
       detailedEntries: entries,
@@ -428,6 +432,27 @@ function createAssinandoDataset(text, previousEntries = []) {
   });
 }
 
+function mergeAssinandoDataset(transactions, locations, assinandoDataset) {
+  const assinandoLocations = assinandoDataset.locations;
+  const stationCities = new Map(locations.stationCities);
+  for (const [stationKey, additions] of assinandoLocations.stationCities) {
+    const merged = new Map(stationCities.get(stationKey) ?? []);
+    for (const [key, location] of additions) merged.set(key, location);
+    stationCities.set(stationKey, merged);
+  }
+  return {
+    transactions: [...transactions, ...assinandoDataset.transactions],
+    locations: {
+      byId: new Map([...locations.byId, ...assinandoLocations.byId]),
+      platesById: new Map([...locations.platesById, ...assinandoLocations.platesById]),
+      stationCities,
+      internalEntries: new Map([...locations.internalEntries, ...assinandoLocations.internalEntries]),
+      detailedEntries: [...locations.detailedEntries, ...assinandoLocations.detailedEntries],
+      priceEntries: [...locations.priceEntries, ...assinandoLocations.priceEntries],
+    },
+  };
+}
+
 function restoreAssinandoDataset(records) {
   if (!Array.isArray(records)) {
     throw new Error("Os registros Assinando salvos estão inválidos; limpe os dados e importe novamente.");
@@ -465,6 +490,7 @@ function restoreAssinandoDataset(records) {
 
 return {
   createAssinandoDataset,
+  mergeAssinandoDataset,
   parseAssinandoFile,
   parseNumber,
   restoreAssinandoDataset,
