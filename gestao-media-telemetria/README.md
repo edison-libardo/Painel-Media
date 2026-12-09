@@ -31,7 +31,7 @@ O painel não baixa backups automaticamente; use o botão **Backup** para baixar
 - Salvamento automático no navegador, sem downloads de backup após alterações; há opção para baixar um backup JSON manualmente ou restaurar um arquivo existente.
 - A página **Histórico** permite salvar snapshots mensais locais, renomeá-los, visualizá-los e editar todas as colunas de um snapshot. No modo de edição, também é possível excluir linhas com confirmação; os indicadores são recalculados e as alterações são salvas no próprio histórico sem modificar os dados atuais do painel.
 - A página **Comparativo** compara dois históricos salvos com cartões de KPI por métrica, mostrando o período de referência, o anterior e a variação absoluta; inclui rankings Top 10 responsivos vinculados aos mesmos motoristas do período anterior e distribuição das cinco faixas de notas de telemetria com barras proporcionais.
-- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas de resumo CNPJ, volume/preço por litro e Gerador de Mensagem. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
+- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas **Resumo por CNPJ**, **Volume e preço por litro** e **Gerador de mensagem**. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
 
 - Ao ordenar **Média Real**, motoristas agrupados são posicionados pela média total exibida na linha consolidada; os detalhes das placas não alteram a posição do grupo.
 

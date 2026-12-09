@@ -33,9 +33,9 @@ const appendTorreNavigation = (pageName) => {
   if (!navigation || navigation.querySelector("[data-torre-navigation]")) return;
 
   const pages = [
-    ["torre-cnpj.html", "Resumo CNPJ", "table_view"],
-    ["torre-cnpj-volume.html", "Volume e preço", "monitoring"],
-    ["torre-romano.html", "Gerador de Mensagem", "edit_note"],
+    ["torre-cnpj.html", "Resumo por CNPJ", "table_view"],
+    ["torre-cnpj-volume.html", "Volume e preço por litro", "monitoring"],
+    ["torre-romano.html", "Gerador de mensagem", "edit_note"],
   ];
   const menu = document.createElement("details");
   menu.className = "group relative";
