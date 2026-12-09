@@ -194,7 +194,7 @@ try {
       const navigationMenu = document.querySelector(".navigation-menu");
       if (navigationMenu && access.role === "adm") {
         [
-          ["admin-users.html", "Gerenciar acessos"],
+          ["admin-users.html", "Usuários"],
           ["migrar-dados.html", "Migrar dados"],
         ].forEach(([href, label]) => {
           const link = document.createElement("a");

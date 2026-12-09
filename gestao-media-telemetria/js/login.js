@@ -15,6 +15,11 @@ const passwordInput = document.getElementById("login-password");
 const rememberInput = document.getElementById("remember-me");
 const resetLink = document.getElementById("forgot-password");
 
+if (new URLSearchParams(window.location.search).has("senha-alterada")) {
+  noticeElement.textContent = "Sua senha foi alterada e os tokens de atualização foram invalidados. Entre novamente. Tokens de acesso já emitidos ainda podem permitir acesso ao Firestore por até 1 hora.";
+  noticeElement.hidden = false;
+}
+
 const supportsSavedCredentials = () => (
   typeof window.PasswordCredential === "function"
   && typeof navigator.credentials?.get === "function"
