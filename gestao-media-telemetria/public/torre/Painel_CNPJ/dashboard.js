@@ -336,30 +336,38 @@
     if (snapshot.version !== 1 || !snapshot.files || typeof snapshot.files !== "object") {
       throw new Error("Os dados salvos localmente estão inválidos. Limpe os dados e importe novamente.");
     }
-    for (const kind of ["transactions", "analytic"]) {
+    for (const kind of ["transactions", "analytic", "assinando"]) {
       const file = snapshot.files[kind];
-      if (file && (typeof file.fileName !== "string" || typeof file.text !== "string")) {
+      const validContent = kind === "assinando"
+        ? typeof file?.text === "string" || Array.isArray(file?.records)
+        : typeof file?.text === "string";
+      if (file && (typeof file.fileName !== "string" || !validContent)) {
         throw new Error("Os arquivos salvos localmente estão incompletos. Limpe os dados e importe novamente.");
       }
     }
-    return snapshot;
+    const activeSource = snapshot.activeSource ?? "legacy";
+    if (activeSource !== "legacy" && activeSource !== "assinando") {
+      throw new Error("A origem dos dados salvos localmente é inválida. Limpe os dados e importe novamente.");
+    }
+    return { ...snapshot, activeSource };
   }
 
-  function saveAnalysisFile(kind, fileName, text) {
+  function saveAnalysisFile(kind, fileName, text, activeSource) {
     const snapshot = readSavedAnalysis();
     snapshot.files[kind] = { fileName, text };
+    if (activeSource) snapshot.activeSource = activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
   }
 
-  function removeSavedAnalysisFile(kind) {
+  function saveAssinandoFile(fileName, records) {
     const snapshot = readSavedAnalysis();
-    delete snapshot.files[kind];
-    if (Object.keys(snapshot.files).length === 0) {
-      localStorage.removeItem(STORAGE_KEY);
-      return;
-    }
+    snapshot.files.assinando = {
+      fileName,
+      records: records.map(({ sourceColumns, line }) => ({ sourceColumns, line })),
+    };
+    snapshot.activeSource = "assinando";
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
@@ -880,7 +888,8 @@
 
   function PriceChangePanel({
     changes,
-    hasAnalyticFile,
+    hasHistoryFile,
+    sourceLabel,
     cnpj,
     rowLimit,
     onRowLimitChange,
@@ -894,11 +903,11 @@
     const [page, setPage] = useState(1);
     useEffect(() => setPage(1), [changes, rowLimit, sortMode, colorOrder, dateOrder]);
 
-    if (!hasAnalyticFile) {
+    if (!hasHistoryFile) {
       return h("section", { className: "panel price-change-panel", "aria-labelledby": "price-change-title" },
         h("div", { className: "panel-heading change-heading" },
           h("div", null,
-            h("p", { className: "eyebrow" }, "HISTÓRICO DO CSV ANALÍTICO"),
+            h("p", { className: "eyebrow" }, `HISTÓRICO DO ${sourceLabel}`),
             h("h2", { id: "price-change-title" }, "Variação do preço por posto")),
           h("button", {
             className: "button button-outline collapse-toggle",
@@ -909,7 +918,7 @@
           }, expanded ? "Recolher" : "Expandir")),
         h("div", { id: "price-change-content", className: `change-content${expanded ? "" : " is-collapsed"}` },
           h("p", { className: "change-empty" },
-            "Importe o CSV analítico para comparar o preço mais recente de cada posto com a transação anterior que apresentou outro valor.")));
+            `Importe o ${sourceLabel} para comparar o preço mais recente de cada posto com a transação anterior que apresentou outro valor.`)));
     }
 
     const reductions = changes.filter((change) => change.delta < -0.00001).length;
@@ -943,10 +952,10 @@
     return h("section", { className: "panel price-change-panel", "aria-labelledby": "price-change-title" },
       h("div", { className: "panel-heading change-heading" },
         h("div", null,
-          h("p", { className: "eyebrow" }, "HISTÓRICO DO CSV ANALÍTICO"),
+          h("p", { className: "eyebrow" }, `HISTÓRICO DO ${sourceLabel}`),
           h("h2", { id: "price-change-title" }, "Variação do preço por posto"),
           h("p", { className: "panel-subtitle" },
-            `Última transação comparada à ocorrência anterior mais próxima com preço diferente.${cnpj !== "TODOS" ? " O CSV analítico não contém CNPJ; esse filtro não altera a comparação." : ""}`)),
+            `Última transação comparada à ocorrência anterior mais próxima com preço diferente.${cnpj !== "TODOS" ? ` ${sourceLabel} não contém CNPJ; esse filtro não altera a comparação.` : ""}`)),
         h("button", {
           className: "button button-outline collapse-toggle",
           type: "button",
@@ -1094,6 +1103,9 @@
     const [locations, setLocations] = useState(null);
     const [transactionFile, setTransactionFile] = useState("");
     const [analyticFile, setAnalyticFile] = useState("");
+    const [assinandoFile, setAssinandoFile] = useState("");
+    const [assinandoSummary, setAssinandoSummary] = useState(null);
+    const [activeSource, setActiveSource] = useState("legacy");
     const [changeRowLimit, setChangeRowLimit] = useState("10");
     const [changeColorOrder, setChangeColorOrder] = useState("green-red");
     const [changeSortMode, setChangeSortMode] = useState("variation");
@@ -1143,33 +1155,68 @@
     }
 
     useEffect(() => {
-      try {
-        const snapshot = readSavedAnalysis();
-        const restoreErrors = [];
-        for (const kind of ["transactions", "analytic"]) {
-          const savedFile = snapshot.files[kind];
-          if (!savedFile) continue;
-          try {
-            if (kind === "transactions") {
-              setTransactions(parseTransactionFile(savedFile.text));
-              setTransactionFile(savedFile.fileName);
-            } else {
-              setLocations(parseAnalyticFile(savedFile.text));
-              setAnalyticFile(savedFile.fileName);
+      let cancelled = false;
+      async function restoreSavedAnalysis() {
+        try {
+          const snapshot = readSavedAnalysis();
+          const restoreErrors = [];
+          if (snapshot.activeSource === "assinando") {
+            setActiveSource("assinando");
+            const savedFile = snapshot.files.assinando;
+            if (!savedFile) {
+              throw new Error("O arquivo Assinando ativo não foi encontrado no armazenamento local.");
             }
-          } catch (error) {
-            const name = kind === "transactions" ? "transações" : "analítico";
-            restoreErrors.push(
-              `Não foi possível restaurar o CSV de ${name}: ${error instanceof Error ? error.message : "arquivo inválido."}`,
-            );
+            try {
+              const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
+              const dataset = Array.isArray(savedFile.records)
+                ? restoreAssinandoDataset(savedFile.records)
+                : restoreAssinandoDataset(createAssinandoDataset(savedFile.text).records);
+              if (cancelled) return;
+              setTransactions(dataset.transactions);
+              setLocations(dataset.locations);
+              setAssinandoFile(savedFile.fileName);
+              setAssinandoSummary(dataset.summary);
+              setTransactionFile(snapshot.files.transactions?.fileName ?? "");
+              setAnalyticFile(snapshot.files.analytic?.fileName ?? "");
+            } catch (error) {
+              restoreErrors.push(
+                `Não foi possível restaurar o CSV Assinando: ${error instanceof Error ? error.message : "arquivo inválido."}`,
+              );
+            }
+          } else {
+            setActiveSource("legacy");
+            setAssinandoSummary(null);
+            setAssinandoFile(snapshot.files.assinando?.fileName ?? "");
+            for (const kind of ["transactions", "analytic"]) {
+              const savedFile = snapshot.files[kind];
+              if (!savedFile) continue;
+              try {
+                if (kind === "transactions") {
+                  setTransactions(parseTransactionFile(savedFile.text));
+                  setTransactionFile(savedFile.fileName);
+                } else {
+                  setLocations(parseAnalyticFile(savedFile.text));
+                  setAnalyticFile(savedFile.fileName);
+                }
+              } catch (error) {
+                const name = kind === "transactions" ? "transações" : "analítico";
+                restoreErrors.push(
+                  `Não foi possível restaurar o CSV de ${name}: ${error instanceof Error ? error.message : "arquivo inválido."}`,
+                );
+              }
+            }
+          }
+          if (!cancelled) setErrors(restoreErrors);
+        } catch (error) {
+          if (!cancelled) {
+            setErrors([
+              error instanceof Error ? error.message : "Não foi possível acessar os dados salvos neste navegador.",
+            ]);
           }
         }
-        setErrors(restoreErrors);
-      } catch (error) {
-        setErrors([
-          error instanceof Error ? error.message : "Não foi possível acessar os dados salvos neste navegador.",
-        ]);
       }
+      restoreSavedAnalysis();
+      return () => { cancelled = true; };
     }, []);
 
     const computed = useMemo(() => {
@@ -1274,8 +1321,15 @@
         .filter(([uf]) => region === "TODAS" || uf === region)
         .map(([uf, ranked]) => ({ uf, stations: ranked.slice(0, 3) }))
         .sort((first, second) => first.uf.localeCompare(second.uf, "pt-BR"));
-      const transactionDetails = createDetailedSummary(enriched, includeUtilities);
-      const analyticDetails = createDetailedSummary(locations.detailedEntries, includeUtilities);
+      const transactionDetails = activeSource === "legacy"
+        ? createDetailedSummary(enriched, includeUtilities)
+        : null;
+      const analyticDetails = activeSource === "legacy"
+        ? createDetailedSummary(locations.detailedEntries, includeUtilities)
+        : null;
+      const assinandoDetails = activeSource === "assinando"
+        ? createDetailedSummary(locations.detailedEntries, includeUtilities)
+        : null;
       return {
         total,
         visibleStations,
@@ -1294,10 +1348,13 @@
         details: {
           transactions: transactionDetails,
           analytic: analyticDetails,
+          assinando: assinandoDetails,
         },
-        divergences: createDivergenceReport(transactionDetails, analyticDetails),
+        divergences: activeSource === "assinando"
+          ? null
+          : createDivergenceReport(transactionDetails, analyticDetails),
       };
-    }, [transactions, locations, fuel, cnpj, region, includeUtilities]);
+    }, [transactions, locations, fuel, cnpj, region, includeUtilities, activeSource]);
 
     async function handleUpload(kind, event) {
       const file = event.currentTarget.files?.[0];
@@ -1307,45 +1364,76 @@
       setErrors([]);
       try {
         const text = await decodeFile(file);
-        let parsed;
-        if (kind === "transactions") {
-          parsed = parseTransactionFile(text);
-        } else {
-          parsed = parseAnalyticFile(text);
+        if (kind === "assinando") {
+          const snapshot = readSavedAnalysis();
+          const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
+          let previousEntries = [];
+          if (snapshot.files.assinando) {
+            const savedFile = snapshot.files.assinando;
+            const previousDataset = Array.isArray(savedFile.records)
+              ? restoreAssinandoDataset(savedFile.records)
+              : createAssinandoDataset(savedFile.text);
+            previousEntries = previousDataset.records;
+          }
+          const dataset = createAssinandoDataset(text, previousEntries);
+          saveAssinandoFile(file.name, dataset.records);
+          setTransactions(dataset.transactions);
+          setLocations(dataset.locations);
+          setAssinandoFile(file.name);
+          setAssinandoSummary(dataset.summary);
+          setActiveSource("assinando");
+          setActiveTab("analysis");
+          setCnpj("TODOS");
+          setRegion("TODAS");
+          return;
         }
 
+        const parsed = kind === "transactions"
+          ? parseTransactionFile(text)
+          : parseAnalyticFile(text);
+        const snapshot = readSavedAnalysis();
+        let nextTransactions = null;
+        let nextLocations = null;
+        let nextTransactionFile = "";
+        let nextAnalyticFile = "";
         if (kind === "transactions") {
-          setTransactions(parsed);
-          setTransactionFile(file.name);
+          nextTransactions = parsed;
+          nextTransactionFile = file.name;
+          if (activeSource === "legacy" && locations) {
+            nextLocations = locations;
+            nextAnalyticFile = analyticFile;
+          } else if (snapshot.files.analytic) {
+            nextLocations = parseAnalyticFile(snapshot.files.analytic.text);
+            nextAnalyticFile = snapshot.files.analytic.fileName;
+          }
         } else {
-          setLocations(parsed);
-          setAnalyticFile(file.name);
+          nextLocations = parsed;
+          nextAnalyticFile = file.name;
+          if (activeSource === "legacy" && transactions) {
+            nextTransactions = transactions;
+            nextTransactionFile = transactionFile;
+          } else if (snapshot.files.transactions) {
+            nextTransactions = parseTransactionFile(snapshot.files.transactions.text);
+            nextTransactionFile = snapshot.files.transactions.fileName;
+          }
         }
+
         try {
-          saveAnalysisFile(kind, file.name, text);
+          saveAnalysisFile(kind, file.name, text, "legacy");
         } catch (error) {
           const message = error instanceof Error ? error.message : "Falha ao salvar os dados neste navegador.";
           setErrors([`Arquivo carregado, mas não salvo localmente: ${message}`]);
         }
+        setTransactions(nextTransactions);
+        setLocations(nextLocations);
+        setTransactionFile(nextTransactionFile);
+        setAnalyticFile(nextAnalyticFile);
+        setActiveSource("legacy");
+        setCnpj("TODOS");
+        setRegion("TODAS");
       } catch (error) {
         const message = error instanceof Error ? error.message : "Não foi possível processar o CSV.";
-        let persistenceMessage = "";
-        try {
-          removeSavedAnalysisFile(kind);
-        } catch (storageError) {
-          persistenceMessage = storageError instanceof Error
-            ? ` Não foi possível remover a cópia salva: ${storageError.message}`
-            : " Não foi possível remover a cópia salva neste navegador.";
-        }
-        setErrors([`${message}${persistenceMessage}`]);
-        if (kind === "transactions") {
-          setTransactions(null);
-          setTransactionFile("");
-          setActiveTab("analysis");
-        } else {
-          setLocations(null);
-          setAnalyticFile("");
-        }
+        setErrors([`${message} Os dados válidos já carregados foram mantidos.`]);
       } finally {
         setLoading("");
       }
@@ -1356,6 +1444,9 @@
       setLocations(null);
       setTransactionFile("");
       setAnalyticFile("");
+      setAssinandoFile("");
+      setAssinandoSummary(null);
+      setActiveSource("legacy");
       try {
         localStorage.removeItem(STORAGE_KEY);
         setErrors([]);
@@ -1367,7 +1458,9 @@
       setRegion("TODAS");
     }
 
-    const ready = Boolean(transactions && locations);
+    const ready = Boolean(transactions && locations && (
+      activeSource === "assinando" ? assinandoFile : transactionFile && analyticFile
+    ));
     const recentDescription = computed?.windowStart && computed?.windowEnd
       ? `${formatDate(computed.windowStart)} a ${formatDate(computed.windowEnd)}`
       : "Sem datas válidas no arquivo";
@@ -1448,17 +1541,22 @@
             h("p", { className: "eyebrow" }, "ANÁLISE OPERACIONAL  /  ABASTECIMENTOS"),
             h("h1", null, "Análise de Volume e Preço Litro"),
             h("p", { className: "page-description" }, "Compare o volume abastecido, o investimento por posto e os preços por região.")),
-          h("button", { className: "button button-outline", type: "button", onClick: reset, disabled: !transactionFile && !analyticFile && errors.length === 0 }, "Limpar dados")),
+          h("button", {
+            className: "button button-outline",
+            type: "button",
+            onClick: reset,
+            disabled: !transactionFile && !analyticFile && !assinandoFile && errors.length === 0,
+          }, "Limpar dados")),
 
         h("section", { className: "import-section", "aria-label": "Importar arquivos CSV" },
           h("div", { className: "section-intro" },
             h("div", null,
               h("p", { className: "eyebrow" }, "FONTE DOS DADOS"),
-              h("h2", null, "Importe os dois relatórios"),
-              h("p", null, "Os arquivos são processados localmente no navegador.")),
+              h("h2", null, "Selecione a origem dos dados"),
+              h("p", null, "Transações e Analítico são usados em conjunto; Assinando é uma origem independente. Os arquivos são processados localmente.")),
             h("span", { className: `data-status${ready ? " is-ready" : ""}` },
               h("i", { "aria-hidden": true }),
-              ready ? "Dados prontos" : "Aguardando arquivos")),
+              ready ? activeSource === "assinando" ? "Assinando ativo" : "Dados prontos" : "Aguardando arquivos")),
           h("div", { className: "upload-grid" },
             h(UploadCard, {
               title: "Transações",
@@ -1475,8 +1573,34 @@
               inputId: "analytic-file",
               onFile: (event) => handleUpload("analytic", event),
               icon: "02",
+            }),
+            h(UploadCard, {
+              title: "Assinando",
+              description: "CSV de abastecimentos com preço calculado por valor ÷ quantidade",
+              fileName: assinandoFile,
+              inputId: "assinando-file",
+              onFile: (event) => handleUpload("assinando", event),
+              icon: "03",
             })),
-          loading ? h("p", { className: "inline-message" }, `Lendo arquivo ${loading === "transactions" ? "de transações" : "analítico"}...`) : null,
+          loading ? h("p", { className: "inline-message" },
+            `Lendo arquivo ${loading === "transactions" ? "de transações" : loading === "analytic" ? "analítico" : "Assinando"}...`) : null,
+          activeSource === "assinando" && assinandoSummary
+            ? h("p", {
+                className: assinandoSummary.ignoredProducts.length || assinandoSummary.unmatchedStations.length
+                  ? "warning-message"
+                  : "inline-message",
+                role: "status",
+              },
+                assinandoSummary.addedRows === null
+                  ? `${integer.format(assinandoSummary.importedRows)} abastecimentos únicos Assinando restaurados do armazenamento local.`
+                  : `${integer.format(assinandoSummary.addedRows)} abastecimentos novos adicionados; ${integer.format(assinandoSummary.duplicateRows)} duplicados ignorados; ${integer.format(assinandoSummary.importedRows)} registros únicos acumulados.`,
+                assinandoSummary.ignoredProducts.length
+                  ? ` ${integer.format(assinandoSummary.ignoredProducts.length)} linha(s) ignorada(s) por produto fora dos filtros Diesel/Arla 32 (${Array.from(new Set(assinandoSummary.ignoredProducts.map(({ product }) => product))).slice(0, 5).join(", ")}).`
+                  : "",
+                assinandoSummary.unmatchedStations.length
+                  ? ` Postos sem conciliação de cidade/UF: ${assinandoSummary.unmatchedStations.slice(0, 5).join(", ")}${assinandoSummary.unmatchedStations.length > 5 ? ` e mais ${assinandoSummary.unmatchedStations.length - 5}` : ""}.`
+                  : "")
+            : null,
           errors.map((message, index) => h("p", { className: "error-message", role: "alert", key: index }, message))),
 
         ready
@@ -1501,9 +1625,12 @@
               }, "Detalhado"))
           : null,
         ready && activeTab === "detailed"
-          ? h("section", { className: "detailed-report", "aria-label": "Detalhamento dos relatórios" },
+        ? h("section", { className: "detailed-report", "aria-label": "Detalhamento da origem importada" },
               h("div", { className: "detailed-toolbar" },
-                h("p", { className: "detailed-intro" }, "Os relatórios são exibidos em blocos separados. Os totais incluem diesel e Arla 32 e são detalhados por placa e motorista."),
+              h("p", { className: "detailed-intro" },
+                activeSource === "assinando"
+                  ? "Os dados Assinando são exibidos uma única vez. Os totais incluem Diesel e Arla 32 e são detalhados por placa e motorista."
+                  : "Os relatórios são exibidos em blocos separados. Os totais incluem diesel e Arla 32 e são detalhados por placa e motorista."),
                 h("label", { className: "marker-option detailed-marker-option" },
                   h("span", { className: "marker-filter-label" }, "Marcador"),
                   h("input", {
@@ -1513,17 +1640,24 @@
                     "aria-label": "Incluir placas do marcador utilitarios",
                   }),
                   h("span", null, "utilitarios"))),
-              h(DetailedSourcePanel, {
-                title: "Transações",
-                summary: computed.details.transactions,
-                contentId: "transactions-detail-content",
-              }),
-              h(DetailedSourcePanel, {
-                title: "Analítico",
-                summary: computed.details.analytic,
-                contentId: "analytic-detail-content",
-              }),
-              h(DivergencePanel, { report: computed.divergences }))
+              activeSource === "assinando"
+                ? h(DetailedSourcePanel, {
+                    title: "Assinando",
+                    summary: computed.details.assinando,
+                    contentId: "assinando-detail-content",
+                  })
+                : h(React.Fragment, null,
+                    h(DetailedSourcePanel, {
+                      title: "Transações",
+                      summary: computed.details.transactions,
+                      contentId: "transactions-detail-content",
+                    }),
+                    h(DetailedSourcePanel, {
+                      title: "Analítico",
+                      summary: computed.details.analytic,
+                      contentId: "analytic-detail-content",
+                    }),
+                    h(DivergencePanel, { report: computed.divergences })))
           : null,
         ready && activeTab === "states"
           ? h("section", { className: "state-volume-report", "aria-label": "Volume por estado" },
@@ -1567,7 +1701,7 @@
           ? h("section", { className: "empty-dashboard" },
               h("span", { className: "empty-mark", "aria-hidden": true }, "↑"),
               h("h2", null, "Seu painel aparece aqui"),
-              h("p", null, "Selecione os dois arquivos CSV para cruzar as transações com as cidades e iniciar a análise."))
+              h("p", null, "Importe Transações e Analítico em conjunto ou selecione o CSV Assinando como uma origem independente."))
           : h(React.Fragment, null,
               h("section", { className: "filter-row", "aria-label": "Filtros do painel" },
                 h("div", { className: "filter-control" },
@@ -1577,9 +1711,17 @@
                     h("option", { value: "arla" }, "Arla 32"))),
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "cnpj-filter" }, "CNPJ filial"),
-                  h("select", { id: "cnpj-filter", value: cnpj, onChange: (event) => { setCnpj(event.target.value); setRegion("TODAS"); } },
+                  h("select", {
+                    id: "cnpj-filter",
+                    value: cnpj,
+                    disabled: computed.cnpjs.length === 0,
+                    onChange: (event) => { setCnpj(event.target.value); setRegion("TODAS"); },
+                  },
                     h("option", { value: "TODOS" }, "Todas as filiais"),
-                    computed.cnpjs.map((value) => h("option", { value, key: value }, value)))),
+                    computed.cnpjs.map((value) => h("option", { value, key: value }, value))),
+                  activeSource === "assinando"
+                    ? h("span", { className: "filter-help" }, "O CSV Assinando não informa CNPJ.")
+                    : null),
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "region-filter" }, "UF / região"),
                   h("select", { id: "region-filter", value: region, onChange: (event) => setRegion(event.target.value) },
@@ -1604,7 +1746,10 @@
 
               h(PriceChangePanel, {
                 changes: computed.priceChanges,
-                hasAnalyticFile: Boolean(locations && analyticFile),
+                hasHistoryFile: activeSource === "assinando"
+                  ? Boolean(locations && assinandoFile)
+                  : Boolean(locations && analyticFile),
+                sourceLabel: activeSource === "assinando" ? "CSV Assinando" : "CSV analítico",
                 cnpj,
                 rowLimit: changeRowLimit,
                 onRowLimitChange: setChangeRowLimit,
@@ -1768,9 +1913,13 @@
                   : h("p", { className: "table-empty" }, "Não há transações com data válida no mês completo."))),
 
               h("p", { className: "method-note" },
-                "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente do CSV analítico para cada posto no mês completo. ",
-                "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento. ",
-                "A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ, pois esse relatório não contém o CNPJ da filial.")),
+                "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente da origem selecionada para cada posto no mês completo. ",
+                activeSource === "assinando"
+                  ? "A cidade/UF é conciliada pelo nome do posto com o cadastro CNPJ fornecido; postos sem correspondência permanecem identificados como não conciliados. "
+                  : "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento. ",
+                activeSource === "assinando"
+                  ? "A origem Assinando não informa CNPJ de filial e não é somada aos relatórios Transações e Analítico."
+                  : "A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ, pois esse relatório não contém o CNPJ da filial.")),
 
         h("footer", { className: "page-footer" },
           h("span", null, "FROTA / GESTÃO"),

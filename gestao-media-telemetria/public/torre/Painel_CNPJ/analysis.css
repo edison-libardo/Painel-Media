@@ -397,7 +397,7 @@ h1 {
 .data-status.is-ready { color: #15845e; }
 .data-status.is-ready i { background: #19a875; box-shadow: 0 0 0 3px rgb(25 168 117 / 12%); }
 
-.upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.upload-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 
 .upload-card {
   display: flex;
@@ -436,12 +436,14 @@ h1 {
 .upload-action.is-loaded { color: #16835d; }
 
 .inline-message,
-.error-message {
+.error-message,
+.warning-message {
   margin: 11px 0 0;
   font-size: 10px;
 }
 .inline-message { color: #687889; }
 .error-message { color: #b02a37; }
+.warning-message { color: #8a5a10; }
 
 .empty-dashboard {
   display: grid;
@@ -508,6 +510,7 @@ h1 {
 .filter-control select:focus-visible,
 .button:focus-visible { outline: 3px solid rgb(40 120 232 / 22%); outline-offset: 2px; }
 .filter-note { margin: 0 0 9px auto; color: #8a96a1; font-size: 9px; }
+.filter-help { color: #8a96a1; font-size: 9px; }
 
 .dashboard-tabs {
   display: flex;
@@ -859,6 +862,7 @@ td strong { color: #34414d; font-size: 10px; font-weight: 650; }
 .theme-dark .marker-filter-label,
 .theme-dark .station-table-controls label,
 .theme-dark .change-limit-control label { color: #b0bdca; }
+.theme-dark .filter-help { color: #aab6c2; }
 .theme-dark .metric-card-label,
 .theme-dark .metric-card-note { color: #a3b0bd; }
 .theme-dark .metric-card-value { color: #f0f5fa; }
@@ -870,6 +874,7 @@ td strong { color: #34414d; font-size: 10px; font-weight: 650; }
 .theme-dark .upload-icon,
 .theme-dark .empty-mark { background: #23384e; color: #8fc5ff; }
 .theme-dark .inline-message { color: #b6c3d0; }
+.theme-dark .warning-message { color: #f0c16d; }
 .theme-dark .error-message { color: #ff929a; }
 .theme-dark .data-status { color: #aab6c2; }
 .theme-dark .data-status.is-ready { color: #68d9a8; }

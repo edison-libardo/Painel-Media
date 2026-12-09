@@ -162,6 +162,29 @@ Transacao;Estabelecimento;Cidade;Placa;Motorista;Litragem;Combustivel;Preco Tran
 
 O sistema aceita ponto e vírgula como separador, ignora linhas de totais e rejeita litros não positivos ou valores inválidos.
 
+### Origem alternativa: Assinando
+
+O painel também aceita um CSV **Assinando** com as colunas na ordem A–K:
+
+| Coluna | Campo | Uso |
+| --- | --- | --- |
+| A | Data | Data e hora do abastecimento |
+| B | Placa | Placa do veículo |
+| C–D | — | Ignoradas |
+| E | Produto | Identifica Diesel ou Arla 32 |
+| F | Quantidade | Quantidade abastecida |
+| G | Unidade | Deve representar litros (`L`, `LT`, `LTS`, `LITRO` ou `LITROS`) |
+| H | Valor | Valor total do abastecimento |
+| I | Posto | Nome usado para conciliar cidade/UF |
+| J | Motorista | Motorista do abastecimento |
+| K | — | Ignorada |
+
+O preço por litro de cada linha é calculado como `Valor ÷ Quantidade`. A data aceita `DD/MM/AAAA` com horário opcional, incluindo segundos. São reconhecidos delimitadores ponto e vírgula ou vírgula, números decimais com ponto ou vírgula e campos entre aspas.
+
+**Assinando é uma origem independente:** seus registros não são somados nem comparados com Transações/Analítico para evitar dupla contagem entre relatórios. Dentro da origem Assinando, cada registro é deduplicado pela combinação de todas as colunas A–K; C, D e K continuam sem efeito nos cálculos, mas diferenças nelas representam registros distintos. Novas importações acrescentam apenas registros inéditos ao conjunto local. O conjunto é restaurado ao reabrir a página e permanece salvo até **Limpar dados**. Importar Assinando ativa essa origem sem substituir os dois arquivos anteriores; importar Transações ou Analítico volta ao modo conjunto. O cadastro de postos mantém somente nome, cidade e UF necessários à conciliação, sem expor CNPJ ou e-mail na interface.
+
+O nome do posto é comparado sem diferença de acentos, caixa e prefixo `POSTO`. Nomes sem correspondência permanecem na análise com cidade/UF não identificadas e são listados como aviso. Linhas de produtos fora de Diesel/Arla 32 são ignoradas e contabilizadas; datas, valores, quantidades, postos ou unidades inválidos interrompem a importação e preservam os dados válidos já carregados. Linhas repetidas dentro do mesmo arquivo ou de importações anteriores são ignoradas, e a tela informa quantas linhas novas foram acrescentadas e quantas duplicatas foram descartadas.
+
 Na página de análise:
 
 - **Melhor/pior preço por UF:** considera literalmente o menor e o maior `Preco Transacao` encontrados por UF no CSV analítico.
