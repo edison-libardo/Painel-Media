@@ -14,6 +14,7 @@ export default defineConfig({
         "comparativo.html",
         "torre-cnpj.html",
         "torre-cnpj-volume.html",
+        "torre-notas-fiscais.html",
         "torre-romano.html",
         "login.html",
         "admin-users.html",

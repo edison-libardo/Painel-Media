@@ -31,7 +31,8 @@ O painel não baixa backups automaticamente; use o botão **Backup** para baixar
 - Salvamento automático no navegador, sem downloads de backup após alterações; há opção para baixar um backup JSON manualmente ou restaurar um arquivo existente.
 - A página **Histórico** permite salvar snapshots mensais locais, renomeá-los, visualizá-los e editar todas as colunas de um snapshot. No modo de edição, também é possível excluir linhas com confirmação; os indicadores são recalculados e as alterações são salvas no próprio histórico sem modificar os dados atuais do painel.
 - A página **Comparativo** compara dois históricos salvos com cartões de KPI por métrica, mostrando o período de referência, o anterior e a variação absoluta; inclui rankings Top 10 responsivos vinculados aos mesmos motoristas do período anterior e distribuição das cinco faixas de notas de telemetria com barras proporcionais.
-- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas **Resumo por CNPJ**, **Volume e preço por litro** e **Gerador de mensagem**. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
+- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas **Resumo por CNPJ**, **Volume e preço por litro**, **Notas Fiscais** e **Gerador de mensagem**. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
+- **Notas Fiscais** aceita vários PDFs, extrai e soma o campo **Valor Total da Nota** e compara o resultado com a soma dos boletos informados. Para cada boleto, sugere as notas que totalizam o valor; combinações ambíguas exigem seleção manual e notas direcionadas a mais de um boleto são sinalizadas. O processamento ocorre no navegador; confira os valores extraídos. PDFs sem texto selecionável podem ser corrigidos manualmente no próprio painel.
 - Um seletor deslizante com ícones de sol e lua alterna entre os temas claro e escuro em todas as telas; a preferência é compartilhada com os painéis da Torre e persiste no navegador.
 
 - Ao ordenar **Média Real**, motoristas agrupados são posicionados pela média total exibida na linha consolidada; os detalhes das placas não alteram a posição do grupo.
@@ -104,6 +105,8 @@ As páginas Torre são `torre-cnpj.html`, `torre-cnpj-volume.html` e `torre-roma
 ## Importação
 
 Na tela de amostragem, use **Import** para selecionar o relatório de consumo e, se disponível, a planilha de telemetria. O relatório Truckpag deve conter texto selecionável; PDFs digitalizados como imagem precisam de OCR antes da importação. O botão **Reset** limpa os dados salvos localmente e restaura os indicadores e tabelas.
+
+Na página **Torre → Notas Fiscais**, selecione ou arraste vários arquivos PDF e informe um ou mais valores de boleto. O sistema sugere quais notas formam cada total, mas pede confirmação quando há mais de uma combinação possível e avisa quando uma nota foi atribuída a mais de um boleto. Os totais só são comparados quando cada nota e boleto tem um valor válido; valores de notas não localizados ou ambíguos podem ser conferidos e informados manualmente.
 
 Registros das placas `SFI4F04`, `SXV3D91`, `FZJ3C73`, `RAH0I63`, `QJW8426`, `TPN2E04` e `EMP0000` são excluídos da importação Truckpag e da consolidação, mesmo que existam dados correspondentes na telemetria.
 

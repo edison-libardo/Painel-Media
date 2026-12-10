@@ -1,5 +1,6 @@
 import { restoreSharedValue, saveSharedValue } from "./shared-storage.js";
 import { getCurrentRole } from "./auth-service.js";
+import { readPdfPages } from "./pdf-service.js";
 
 export const STORAGE_KEY = "libardo-logistics-dashboard-v1";
 const BACKUP_FORMAT = "libardo-logistics-backup";
@@ -357,25 +358,6 @@ const readCsvRows = async (file) => {
   return candidates[0].rows;
 };
 
-const loadPdfLibrary = () => new Promise((resolve, reject) => {
-  if (window.pdfjsLib) {
-    resolve(window.pdfjsLib);
-    return;
-  }
-  const existing = document.querySelector('script[data-pdfjs-loader="true"]');
-  const script = existing || document.createElement("script");
-  if (!existing) {
-    script.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-    script.dataset.pdfjsLoader = "true";
-    script.onload = () => resolve(window.pdfjsLib);
-    script.onerror = () => reject(new Error("Não foi possível carregar o leitor de PDF. Verifique a conexão e tente novamente."));
-    document.head.append(script);
-  } else {
-    script.addEventListener("load", () => resolve(window.pdfjsLib), { once: true });
-    script.addEventListener("error", () => reject(new Error("Não foi possível carregar o leitor de PDF. Verifique a conexão e tente novamente.")), { once: true });
-  }
-});
-
 const groupPdfLines = (items) => {
   const sorted = items
     .filter((item) => item.str && item.str.trim())
@@ -503,17 +485,7 @@ const extractTruckpagRowNumbers = (rowText, plate) => {
 };
 
 const parseTruckpagPdf = async (file) => {
-  const library = await loadPdfLibrary();
-  if (!library) throw new Error("O leitor de PDF não foi disponibilizado.");
-  library.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-  const pdf = await library.getDocument({ data: await file.arrayBuffer() }).promise;
-  const pages = [];
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const pageLines = groupPdfLines(content.items);
-    pages.push(pageLines);
-  }
+  const pages = (await readPdfPages(file)).map(groupPdfLines);
   if (!pages.some((pageLines) => pageLines.length)) {
     throw new Error("O PDF não contém texto selecionável. Relatórios digitalizados como imagem precisam de OCR.");
   }

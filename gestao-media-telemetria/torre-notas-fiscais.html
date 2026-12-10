@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Libardo Transportes — Torre | Notas Fiscais</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/global.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/invoice-reconciliation.css">
+  <script defer src="theme-controller.js"></script>
+</head>
+<body class="min-h-screen bg-light-surface text-light-on-surface font-body antialiased flex flex-col">
+  <header class="bg-primary text-on-primary sticky top-0 z-40 border-b border-secondary/40 shadow-sm">
+    <div class="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-y-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-headline text-lg font-black tracking-wider text-white">LIBARDO</span>
+          <span class="text-[10px] uppercase font-bold tracking-widest bg-secondary px-1.5 py-0.5 rounded text-gray-200">Transportes</span>
+        </div>
+        <p class="text-[11px] text-gray-400 font-label tracking-tight">Gestão de Frotas &amp; Telemetria Integrada</p>
+      </div>
+      <nav aria-label="Navegação principal" class="flex items-center pl-0 md:pl-4 border-l-0 md:border-l border-gray-700/60 text-sm">
+        <details class="group relative">
+          <summary class="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-medium text-white hover:bg-secondary/40">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">monitoring</span>
+            <span>Consumo e telemetria</span>
+            <span class="material-symbols-outlined text-base" aria-hidden="true">expand_more</span>
+          </summary>
+          <div class="navigation-menu absolute left-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-md border border-gray-700/60 bg-primary p-1 shadow-lg">
+            <a href="index.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">table_chart</span><span>Amostragem de dados</span></a>
+            <a href="rankings.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">analytics</span><span>Rankings Top 10</span></a>
+            <a href="historico.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">history</span><span>Histórico</span></a>
+            <a href="comparativo.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white"><span class="material-symbols-outlined text-base" aria-hidden="true">compare_arrows</span><span>Comparativo</span></a>
+          </div>
+        </details>
+      </nav>
+    </div>
+  </header>
+  <main class="invoice-page flex-1 p-4 sm:p-6">
+    <section class="invoice-heading">
+      <div>
+        <p class="invoice-eyebrow">CONFERÊNCIA DE PAGAMENTOS</p>
+        <h1>Notas Fiscais</h1>
+        <p>Some o valor total das notas e confira se corresponde aos boletos.</p>
+      </div>
+    </section>
+    <section class="invoice-workspace" aria-labelledby="invoice-upload-title">
+      <div class="invoice-section-heading">
+        <div>
+          <h2 id="invoice-upload-title">Importar notas fiscais</h2>
+          <p>Selecione um ou mais arquivos PDF. A leitura é feita neste navegador.</p>
+        </div>
+        <button id="clear-invoices" class="invoice-button invoice-button-secondary" type="button" disabled>Limpar notas</button>
+      </div>
+      <input id="invoice-files" class="visually-hidden" type="file" accept=".pdf,application/pdf" multiple>
+      <div id="invoice-dropzone" class="invoice-dropzone" role="button" tabindex="0" aria-label="Selecionar ou soltar arquivos PDF">
+        <span class="material-symbols-outlined" aria-hidden="true">upload_file</span>
+        <strong>Arraste os PDFs para esta área</strong>
+        <span>ou</span>
+        <button id="select-invoices" class="invoice-button invoice-button-primary" type="button">Selecionar arquivos</button>
+        <small>É possível selecionar várias notas de uma vez.</small>
+      </div>
+      <p class="invoice-local-note">Os arquivos não são enviados a um servidor. PDFs digitalizados sem texto selecionável podem exigir que você informe o valor manualmente.</p>
+      <p id="processing-status" class="invoice-live-status" role="status" aria-live="polite"></p>
+      <div id="invoice-list" class="invoice-list" aria-live="polite"></div>
+      <p id="invoice-empty" class="invoice-empty">Nenhuma nota importada ainda.</p>
+    </section>
+    <section class="invoice-results" aria-labelledby="invoice-results-title">
+      <div class="invoice-section-heading">
+        <div>
+          <h2 id="invoice-results-title">Conferir pagamento</h2>
+          <p>Adicione os boletos e confira quais notas compõem cada valor.</p>
+        </div>
+      </div>
+      <div class="invoice-bills-heading">
+        <div>
+          <h3>Boletos</h3>
+          <p>Informe o valor de cada boleto. O sistema sugere os grupos de notas correspondentes.</p>
+        </div>
+        <button id="add-boleto" class="invoice-button invoice-button-secondary" type="button">Adicionar boleto</button>
+      </div>
+      <div id="boleto-list" class="invoice-bill-list"></div>
+      <div class="invoice-summary-grid">
+        <article class="invoice-summary-card">
+          <span id="notes-total-label">VALOR TOTAL DAS NOTAS</span>
+          <strong id="notes-total">R$ 0,00</strong>
+          <small id="notes-count">0 notas com valor identificado</small>
+        </article>
+        <article class="invoice-summary-card">
+          <span id="bills-total-label">VALOR TOTAL DOS BOLETOS</span>
+          <strong id="bills-total">R$ 0,00</strong>
+          <small id="bills-count">0 boletos informados</small>
+        </article>
+        <article class="invoice-summary-card">
+          <span id="difference-label">DIFERENÇA (NOTAS − BOLETOS)</span>
+          <strong id="difference-total">R$ 0,00</strong>
+          <small>A diferença indica qual total está acima.</small>
+        </article>
+      </div>
+      <div id="reconciliation-result" class="invoice-result-message" role="status" aria-live="polite">
+        Importe uma ou mais notas para iniciar a conferência.
+      </div>
+    </section>
+  </main>
+  <footer class="mt-auto border-t border-light-outline bg-white py-3 px-6 text-xs text-light-on-surface-variant flex items-center justify-between">
+    <span class="font-bold text-primary">Libardo Transportes</span>
+    <span>Torre · Notas Fiscais</span>
+  </footer>
+  <script type="module" src="js/app-bootstrap.js"></script>
+</body>
+</html>

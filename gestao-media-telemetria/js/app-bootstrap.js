@@ -13,6 +13,7 @@ const pageScripts = {
   "comparativo.html": () => import("./comparison.js"),
   "torre-cnpj.html": () => {},
   "torre-cnpj-volume.html": () => {},
+  "torre-notas-fiscais.html": () => import("./invoice-reconciliation.js"),
   "torre-romano.html": () => {},
   "admin-users.html": () => import("./admin-users.js"),
   "migrar-dados.html": () => import("./migrate-data.js"),
@@ -22,6 +23,7 @@ const pagesWithoutSharedStorage = new Set([
   "admin-users.html",
   "torre-cnpj.html",
   "torre-cnpj-volume.html",
+  "torre-notas-fiscais.html",
   "torre-romano.html",
 ]);
 
@@ -35,6 +37,7 @@ const appendTorreNavigation = (pageName) => {
   const pages = [
     ["torre-cnpj.html", "Resumo por CNPJ", "table_view"],
     ["torre-cnpj-volume.html", "Volume e preço por litro", "monitoring"],
+    ["torre-notas-fiscais.html", "Notas Fiscais", "receipt_long"],
     ["torre-romano.html", "Gerador de mensagem", "edit_note"],
   ];
   const menu = document.createElement("details");

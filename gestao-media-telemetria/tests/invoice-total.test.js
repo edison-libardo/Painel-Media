@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { extractInvoiceTotal, parseBrazilianCurrency } from "../js/services/invoice-total.js";
+
+const item = (str, x, y = 100) => ({
+  str,
+  transform: [1, 0, 0, 1, x, y],
+  width: str.length * 5,
+});
+
+test("extracts a Brazilian invoice total when the amount follows its label", () => {
+  const result = extractInvoiceTotal([[
+    item("VALOR TOTAL DA NOTA R$ 1.234,56", 40),
+  ]]);
+
+  assert.deepEqual(result, { amountCents: 123456, candidateAmounts: [123456] });
+});
+
+test("uses the rightmost amount on the value row after the invoice total label", () => {
+  const result = extractInvoiceTotal([[
+    item("VALOR TOTAL DOS PRODUTOS", 40),
+    item("VALOR TOTAL DA NOTA", 430),
+    item("950,00", 40, 80),
+    item("1.234,56", 430, 80),
+  ]]);
+
+  assert.equal(result.amountCents, 123456);
+});
+
+test("does not mistake the product subtotal for the invoice total", () => {
+  const result = extractInvoiceTotal([[
+    item("VALOR TOTAL DOS PRODUTOS R$ 1.000,00", 40),
+  ]]);
+
+  assert.deepEqual(result, { amountCents: null, candidateAmounts: [] });
+});
+
+test("requires review when pages contain different invoice total candidates", () => {
+  const result = extractInvoiceTotal([
+    [item("VALOR TOTAL DA NOTA 1.234,56", 40)],
+    [item("VALOR TOTAL DA NOTA 1.200,00", 40)],
+  ]);
+
+  assert.deepEqual(result, { amountCents: null, candidateAmounts: [123456, 120000] });
+});
+
+test("parses boleto amounts in Brazilian currency format", () => {
+  assert.equal(parseBrazilianCurrency("1.234,56"), 123456);
+  assert.equal(parseBrazilianCurrency("R$ 850,5"), 85050);
+  assert.equal(parseBrazilianCurrency("1,234.56"), null);
+  assert.equal(parseBrazilianCurrency(""), null);
+});
