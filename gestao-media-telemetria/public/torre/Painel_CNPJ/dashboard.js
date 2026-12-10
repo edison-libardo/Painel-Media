@@ -640,7 +640,7 @@
 
   function ConsolidatedDetailsPanel({ summary, contentId }) {
     const [expanded, setExpanded] = useState(true);
-    const columns = SOURCES.flatMap((source) => FUELS.map((fuel) => ({
+    const columns = Object.values(SOURCES).flatMap((source) => FUELS.map((fuel) => ({
       source,
       fuel,
       label: `${SOURCE_LABELS[source]} · ${FUEL_LABELS[fuel]}`,
