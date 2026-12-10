@@ -6,11 +6,15 @@ const createStatus = document.getElementById("create-user-status");
 const createSubmit = document.getElementById("create-user-submit");
 const usersBody = document.getElementById("users-list");
 const usersStatus = document.getElementById("users-status");
+const usersCount = document.getElementById("users-count");
+const usersSearch = document.getElementById("users-search");
+const usersNoResults = document.getElementById("users-no-results");
 const reloadButton = document.getElementById("reload-users");
 
 const setStatus = (element, message, isError = false) => {
   element.textContent = message;
-  element.className = isError ? "text-sm text-rose-700" : "text-sm text-emerald-700";
+  element.classList.remove("text-rose-700", "text-emerald-700");
+  element.classList.add(isError ? "text-rose-700" : "text-emerald-700");
   element.hidden = false;
 };
 
@@ -45,28 +49,79 @@ const makeButton = (text, className, action) => {
   return button;
 };
 
+const makeIcon = (pathData) => {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", pathData);
+  icon.append(path);
+  return icon;
+};
+
+const getAvatarInitials = (email) => {
+  const localPart = (email || "").split("@", 1)[0].toLowerCase().replace(/\d+$/, "");
+  const knownInitials = {
+    andre: "AD",
+    frota: "FL",
+    leandro: "LT",
+    masterdriver: "MD",
+  };
+  if (knownInitials[localPart]) return knownInitials[localPart];
+  if (localPart.startsWith("operacional")) return "OP";
+  return localPart.replace(/[^a-z]/g, "").slice(0, 2).toUpperCase() || "US";
+};
+
+const updateVisibleUsers = () => {
+  const query = usersSearch.value.trim().toLocaleLowerCase("pt-BR");
+  const rows = [...usersBody.querySelectorAll("tr[data-uid]")];
+  let visibleCount = 0;
+
+  rows.forEach((row) => {
+    row.hidden = query !== "" && !row.dataset.email.toLocaleLowerCase("pt-BR").includes(query);
+    if (!row.hidden) visibleCount += 1;
+  });
+
+  usersCount.textContent = query
+    ? `${visibleCount} de ${rows.length} usuários`
+    : `${rows.length} ${rows.length === 1 ? "usuário" : "usuários"}`;
+  usersNoResults.hidden = !query || visibleCount > 0 || rows.length === 0;
+};
+
 const renderUsers = (users) => {
   usersBody.replaceChildren();
   if (!users.length) {
     const row = document.createElement("tr");
     const cell = makeElement("td", "px-4 py-5 text-sm text-light-on-surface-variant", "Nenhum usuário cadastrado.");
-    cell.colSpan = 4;
+    cell.colSpan = 3;
     row.append(cell);
     usersBody.append(row);
+    updateVisibleUsers();
     return;
   }
 
-  users.forEach((user) => {
+  users.forEach((user, index) => {
     const row = document.createElement("tr");
-    row.className = "border-t border-light-outline align-top";
     row.dataset.uid = user.uid;
+    row.dataset.email = user.email || "";
 
-    const email = makeElement("td", "break-all px-4 py-4 text-sm", user.email || "(sem e-mail)");
-    const roleCell = makeElement("td", "px-4 py-4");
-    const roleControls = makeElement("div", "flex flex-wrap items-center gap-2");
+    const email = document.createElement("td");
+    const identity = makeElement("div", "admin-user-email-cell");
+    const avatar = makeElement("span", "admin-user-avatar", getAvatarInitials(user.email));
+    avatar.setAttribute("aria-hidden", "true");
+    const emailLabel = makeElement("span", "admin-user-email", user.email || "(sem e-mail)");
+    const deleteButton = makeButton("", "admin-user-delete", "delete");
+    deleteButton.setAttribute("aria-label", `Excluir usuário ${user.email}`);
+    deleteButton.append(makeIcon("M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"));
+    identity.append(avatar, emailLabel, deleteButton);
+    email.append(identity);
+
+    const roleCell = document.createElement("td");
+    const roleControls = makeElement("div", "admin-user-role-controls");
     const role = document.createElement("select");
-    role.className = "rounded-md border border-light-outline px-2 py-1 text-sm";
+    role.className = "admin-user-role";
     role.setAttribute("aria-label", `Categoria de ${user.email}`);
+    role.dataset.roleValue = user.role;
     [
       ["consultor", "Consultor"],
       ["adm", "Administrador"],
@@ -77,11 +132,19 @@ const renderUsers = (users) => {
       role.append(option);
     });
     role.dataset.role = "";
-    roleControls.append(role, makeButton("Alterar categoria", "rounded-md border border-light-outline px-3 py-1.5 text-sm font-medium hover:bg-slate-50", "role"));
+    role.addEventListener("change", () => {
+      role.dataset.roleValue = role.value;
+    });
+    const roleSelect = makeElement("span", "admin-user-select-wrap");
+    roleSelect.append(role, makeIcon("m7 10 5 5 5-5"));
+    roleControls.append(
+      roleSelect,
+      makeButton(index === 0 ? "Alterar categoria" : "Alterar", "admin-user-action", "role"),
+    );
     roleCell.append(roleControls);
 
-    const passwordCell = makeElement("td", "min-w-64 px-4 py-4");
-    const passwordControls = makeElement("div", "flex flex-wrap items-center gap-2");
+    const passwordCell = document.createElement("td");
+    const passwordControls = makeElement("div", "admin-user-password-controls");
     const password = document.createElement("input");
     password.type = "password";
     password.minLength = 8;
@@ -89,26 +152,29 @@ const renderUsers = (users) => {
     password.required = true;
     password.autocomplete = "new-password";
     password.placeholder = "Nova senha (mín. 8)";
-    password.className = "min-w-40 rounded-md border border-light-outline px-2 py-1.5 text-sm";
+    password.className = "admin-user-password";
     password.setAttribute("aria-label", `Nova senha para ${user.email}`);
     password.dataset.password = "";
-    passwordControls.append(password, makeButton("Alterar senha", "rounded-md border border-light-outline px-3 py-1.5 text-sm font-medium hover:bg-slate-50", "password"));
+    const passwordWrap = makeElement("span", "admin-user-password-wrap");
+    passwordWrap.append(password, makeIcon("M6 10V7a6 6 0 0 1 12 0v3m-13 0h14v11H5z"));
+    passwordWrap.querySelector("svg").classList.add("admin-user-lock");
+    const passwordButton = makeButton("Alterar senha", "admin-user-action admin-user-password-submit", "password");
+    passwordControls.append(passwordWrap, passwordButton);
     passwordCell.append(passwordControls);
 
-    const deleteCell = makeElement("td", "px-4 py-4");
-    deleteCell.append(makeButton("Excluir usuário", "rounded-md border border-rose-300 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50", "delete"));
-    row.append(email, roleCell, passwordCell, deleteCell);
+    row.append(email, roleCell, passwordCell);
     usersBody.append(row);
   });
+  updateVisibleUsers();
 };
 
-const loadUsers = async () => {
+const loadUsers = async ({ announceSuccess = false } = {}) => {
   reloadButton.disabled = true;
   usersStatus.hidden = true;
   try {
     const { users } = await request("GET");
     renderUsers(users);
-    setStatus(usersStatus, `${users.length} usuário(s) cadastrado(s).`);
+    if (announceSuccess) setStatus(usersStatus, "Lista atualizada.");
   } catch (error) {
     setStatus(usersStatus, error.message, true);
   } finally {
@@ -155,7 +221,7 @@ usersBody.addEventListener("click", async (event) => {
   if (!button || !row) return;
 
   const uid = row.dataset.uid;
-  const email = row.cells[0].textContent;
+  const email = row.dataset.email;
   button.disabled = true;
   try {
     if (button.dataset.action === "role") {
@@ -176,8 +242,8 @@ usersBody.addEventListener("click", async (event) => {
     } else if (button.dataset.action === "delete") {
       if (!window.confirm(`Excluir o usuário ${email}? Esta ação remove a conta e não pode ser desfeita.`)) return;
       await request("DELETE", { uid });
-      setStatus(usersStatus, `Usuário ${email} excluído.`);
       await loadUsers();
+      setStatus(usersStatus, `Usuário ${email} excluído.`);
     }
   } catch (error) {
     setStatus(usersStatus, error instanceof Error ? error.message : "Não foi possível concluir a operação.", true);
@@ -186,5 +252,8 @@ usersBody.addEventListener("click", async (event) => {
   }
 });
 
-reloadButton.addEventListener("click", loadUsers);
+usersSearch.addEventListener("input", updateVisibleUsers);
+reloadButton.addEventListener("click", () => {
+  void loadUsers({ announceSuccess: true });
+});
 void loadUsers();
