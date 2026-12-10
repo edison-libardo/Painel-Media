@@ -1013,17 +1013,38 @@ input:focus-visible {
   background: #f7fbf8;
 }
 
-.internal-cnpj span {
+.internal-cnpj label {
   color: #7c8b82;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 
-.internal-cnpj strong {
+.internal-cnpj select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid #dce2e7;
+  border-radius: 6px;
+  background: #fff;
   color: #286344;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.internal-cnpj select:focus-visible {
+  outline: 3px solid rgb(13 110 253 / 18%);
+  outline-offset: 1px;
+}
+
+.theme-dark .internal-cnpj label {
+  color: #a8b5c1;
+}
+
+.theme-dark .internal-cnpj select {
+  border-color: #4a5a6b;
+  background: #18232e;
+  color: #66d8a6;
 }
 
 .internal-form {
@@ -1206,7 +1227,6 @@ input:focus-visible {
 .theme-dark .import-copy p,
 .theme-dark .import-note,
 .theme-dark .internal-description,
-.theme-dark .internal-cnpj span,
 .theme-dark .internal-form label,
 .theme-dark .input-wrap > span,
 .theme-dark .input-wrap .input-prefix { color: #a8b5c1; }
@@ -1231,9 +1251,6 @@ input:focus-visible {
 .theme-dark .internal-cnpj {
   border-color: #354352;
   background: #202d39;
-}
-.theme-dark .internal-cnpj strong {
-  color: #66d8a6;
 }
 .theme-dark .input-wrap {
   border-color: #4a5a6b;

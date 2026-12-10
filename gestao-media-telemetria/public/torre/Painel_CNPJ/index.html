@@ -224,10 +224,16 @@
                 <h2 id="internal-title">Abastecimento interno</h2>
               </div>
             </div>
-            <p class="internal-description">Adicione valores ao CNPJ da frota interna. Os totais são somados ao relatório atual.</p>
+            <p class="internal-description">Adicione valores ao CNPJ selecionado. Os totais são somados ao relatório atual.</p>
             <div class="internal-cnpj">
-              <span>CNPJ CLIENTE</span>
-              <strong>27.736.323/0001-02</strong>
+              <label for="internal-cnpj">CNPJ CLIENTE</label>
+              <select id="internal-cnpj" name="cnpj">
+                <option value="27.736.323/0001-02">27.736.323/0001-02</option>
+                <option value="27.736.323/0002-85">27.736.323/0002-85</option>
+                <option value="27.736.323/0005-28">27.736.323/0005-28</option>
+                <option value="27.736.323/0004-47">27.736.323/0004-47</option>
+                <option value="27.736.323/0003-66">27.736.323/0003-66</option>
+              </select>
             </div>
             <form id="internal-form" class="internal-form">
               <label for="internal-liters">Litragem abastecida</label>

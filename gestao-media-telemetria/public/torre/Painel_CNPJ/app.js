@@ -1,7 +1,14 @@
 "use strict";
 
 (() => {
-  const INTERNAL_CNPJ = "27.736.323/0001-02";
+  const INTERNAL_CNPJS = Object.freeze([
+    "27.736.323/0001-02",
+    "27.736.323/0002-85",
+    "27.736.323/0005-28",
+    "27.736.323/0004-47",
+    "27.736.323/0003-66",
+  ]);
+  const INTERNAL_CNPJ_SET = new Set(INTERNAL_CNPJS);
   const STORAGE_KEY = "painel-cnpj:summary:v1";
   const UI_STORAGE_KEY = "painel-cnpj:ui:v1";
   const ALLOWED_FUELS = new Set([
@@ -32,6 +39,7 @@
     reportStatus: document.querySelector("#report-status"),
     importFeedback: document.querySelector("#import-feedback"),
     internalForm: document.querySelector("#internal-form"),
+    internalCnpj: document.querySelector("#internal-cnpj"),
     internalLiters: document.querySelector("#internal-liters"),
     internalValue: document.querySelector("#internal-value"),
     formFeedback: document.querySelector("#form-feedback"),
@@ -415,11 +423,12 @@
   function render() {
     const totals = getTotals();
     const clients = Array.from(state.clients.values()).sort((first, second) => {
-      if (first.cnpj === INTERNAL_CNPJ) {
-        return -1;
-      }
-      if (second.cnpj === INTERNAL_CNPJ) {
-        return 1;
+      const firstInternalIndex = INTERNAL_CNPJS.indexOf(first.cnpj);
+      const secondInternalIndex = INTERNAL_CNPJS.indexOf(second.cnpj);
+      if (firstInternalIndex !== -1 || secondInternalIndex !== -1) {
+        if (firstInternalIndex === -1) return 1;
+        if (secondInternalIndex === -1) return -1;
+        return firstInternalIndex - secondInternalIndex;
       }
       return first.cnpj.localeCompare(second.cnpj, "pt-BR");
     });
@@ -571,28 +580,33 @@
 
   function handleManualEntry(event) {
     event.preventDefault();
+    const cnpj = elements.internalCnpj.value;
     const liters = parseManualNumber(elements.internalLiters.value);
     const value = parseManualNumber(elements.internalValue.value);
 
+    if (!INTERNAL_CNPJ_SET.has(cnpj)) {
+      showFormFeedback("Selecione um CNPJ válido para o lançamento.", true);
+      return;
+    }
     if (!Number.isFinite(liters) || !Number.isFinite(value) || liters <= 0 || value <= 0) {
       showFormFeedback("Informe uma litragem e um valor válidos, maiores que zero.", true);
       return;
     }
 
-    const client = state.clients.get(INTERNAL_CNPJ) ?? {
-      cnpj: INTERNAL_CNPJ,
+    const client = state.clients.get(cnpj) ?? {
+      cnpj,
       liters: 0,
       value: 0,
     };
     client.liters += liters;
     client.value += value;
-    state.clients.set(INTERNAL_CNPJ, client);
+    state.clients.set(cnpj, client);
     state.fileName = state.fileName || "";
     elements.internalForm.reset();
     try {
       savePanelState();
       showFormFeedback(
-        `${litersFormatter.format(liters)} L e ${currencyFormatter.format(value)} somados ao CNPJ interno.`,
+        `${litersFormatter.format(liters)} L e ${currencyFormatter.format(value)} somados ao CNPJ ${cnpj}.`,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Falha ao salvar os dados neste navegador.";

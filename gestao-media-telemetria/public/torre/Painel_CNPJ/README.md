@@ -92,7 +92,13 @@ O relatório precisa conter dados de um único mês.
 
 ### Abastecimento interno manual
 
-Use o formulário lateral para lançar abastecimento interno no CNPJ `27.736.323/0001-02`.
+Use o formulário lateral para lançar valores manualmente no CNPJ selecionado. Estão disponíveis:
+
+- `27.736.323/0001-02`
+- `27.736.323/0002-85`
+- `27.736.323/0005-28`
+- `27.736.323/0004-47`
+- `27.736.323/0003-66`
 
 Campos brasileiros são aceitos:
 
@@ -102,7 +108,7 @@ Campos brasileiros são aceitos:
 Exemplo:
 
 - Volume importado: `500 L`
-- Lançamento manual interno: `250 L`
+- Lançamento manual no CNPJ selecionado: `250 L`
 - Volume exibido: `750 L`
 
 Os lançamentos manuais são somados aos dados importados, permanecem até uma nova importação ou limpeza e são gravados no armazenamento local quando permitido pelo navegador.
