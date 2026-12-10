@@ -1427,7 +1427,6 @@
       h("main", { className: `page-shell${ready && activeTab !== "analysis" ? " is-tabbed" : ""}` },
         h("section", { className: "page-heading" },
           h("div", null,
-            h("p", { className: "eyebrow" }, "ANÁLISE OPERACIONAL  /  ABASTECIMENTOS"),
             h("h1", null, "Análise de Volume e Preço Litro"),
             h("p", { className: "page-description" }, "Compare o volume abastecido, o investimento por posto e os preços por região.")),
           h("button", {
