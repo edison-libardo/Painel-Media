@@ -2,6 +2,7 @@
 
 (() => {
   const { createElement: h, useEffect, useMemo, useState } = React;
+  const detailedModel = window.PainelDetalhado;
   const STORAGE_KEY = "painel-cnpj:analysis:v1";
   const UI_STORAGE_KEY = "painel-cnpj:ui:v1";
 
@@ -23,16 +24,7 @@
     "diesel aditivado",
     "diesel s10 aditivado",
   ]);
-  const UTILITY_PLATES = new Set([
-    "EMP000",
-    "EMP0000",
-    "RAH0I63",
-    "SFI4F04",
-    "FZJ3C73",
-    "QJW8426",
-    "TPN2E04",
-    "SXV3D91",
-  ].map(normalize));
+  const { SOURCES, SOURCE_LABELS, FUELS, FUEL_LABELS } = detailedModel;
   const BRAZILIAN_UFS = [
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA",
     "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
@@ -185,7 +177,7 @@
       }
 
       const rawDate = String(row[header.columns.data] ?? "").trim();
-      entries.push({
+      entries.push(detailedModel.tagTruckPagEntry({
         id: transactionColumn >= 0 ? String(row[transactionColumn] ?? "").trim() : "",
         plate: plateColumn >= 0 ? String(row[plateColumn] ?? "").trim() : "",
         driver: driverColumn >= 0 ? String(row[driverColumn] ?? "").trim() : "",
@@ -201,7 +193,7 @@
         line: index + 1,
         city: "Cidade não identificada",
         uf: "N/D",
-      });
+      }));
     }
 
     if (!entries.length) {
@@ -255,6 +247,9 @@
       const id = idColumn >= 0 ? String(row[idColumn] ?? "").trim() : "";
       const plate = (plateColumn >= 0 ? String(row[plateColumn] ?? "").trim() : "") || currentPlate;
       const location = splitCityState(cityValue);
+      const rawDate = dateColumn >= 0 ? String(row[dateColumn] ?? "").trim() : "";
+      const rawTime = timeColumn >= 0 ? String(row[timeColumn] ?? "").trim() : "";
+      const date = parseDate(rawTime ? `${rawDate} ${rawTime}` : rawDate);
 
       if (cityValue && id) byId.set(id, location);
       if (id && plate) platesById.set(id, plate);
@@ -275,10 +270,14 @@
         throw new Error(`Dados inválidos em uma linha do CSV analítico (linha ${index + 1}).`);
       }
       const detailedEntry = {
+        source: SOURCES.TRUCKPAG,
         id,
         plate,
         driver: driverColumn >= 0 ? String(row[driverColumn] ?? "").trim() : "",
         station,
+        stationKey,
+        location,
+        date,
         quantity,
         value,
         fuel: isArla ? "arla" : "diesel",
@@ -288,16 +287,10 @@
       detailedEntries.push(detailedEntry);
 
       const price = parseBrazilianNumber(row[header.columns["preco transacao"]]);
-      const rawDate = dateColumn >= 0 ? String(row[dateColumn] ?? "").trim() : "";
-      const rawTime = timeColumn >= 0 ? String(row[timeColumn] ?? "").trim() : "";
-      const date = parseDate(rawTime ? `${rawDate} ${rawTime}` : rawDate);
       if (Number.isFinite(price) && price > 0 && date) {
         priceEntries.push({
           ...detailedEntry,
-          stationKey,
           price,
-          date,
-          location,
         });
       }
 
@@ -382,7 +375,7 @@
     const snapshot = readSavedAnalysis();
     snapshot.files.assinando = {
       fileName,
-      records: records.map(({ sourceColumns, line }) => ({ sourceColumns, line })),
+      records: records.map(({ source, sourceColumns, line }) => ({ source, sourceColumns, line })),
       stationLocations,
     };
     delete snapshot.activeSource;
@@ -442,13 +435,11 @@
   }
 
   function filterUtilityPlates(entries, includeUtilities) {
-    return includeUtilities
-      ? entries
-      : entries.filter((entry) => !isUtilityPlate(entry.plate));
+    return detailedModel.filterUtilityPlates(entries, includeUtilities);
   }
 
   function isUtilityPlate(plate) {
-    return UTILITY_PLATES.has(normalize(plate));
+    return detailedModel.isUtilityPlate(plate);
   }
 
   function calculateTotals(entries, additionalEntries) {
@@ -467,142 +458,6 @@
       if (entry.id) includedIds.add(entry.id);
     });
     return total;
-  }
-
-  function createDetailedSummary(entries, includeUtilities) {
-    const totals = {
-      diesel: { transactions: 0, quantity: 0, value: 0 },
-      arla: { transactions: 0, quantity: 0, value: 0 },
-    };
-    const groups = new Map();
-
-    filterUtilityPlates(entries, includeUtilities).forEach((entry) => {
-      if (entry.fuel !== "diesel" && entry.fuel !== "arla") return;
-      const plate = entry.plate || "Não informada";
-      const driver = entry.driver || "Não informado";
-      const key = JSON.stringify([normalize(plate), normalize(driver)]);
-      const group = groups.get(key) ?? {
-        plate,
-        driver,
-        diesel: { transactions: 0, quantity: 0, value: 0 },
-        arla: { transactions: 0, quantity: 0, value: 0 },
-        internal: {
-          diesel: { transactions: 0, quantity: 0, value: 0 },
-          arla: { transactions: 0, quantity: 0, value: 0 },
-        },
-        external: {
-          diesel: { transactions: 0, quantity: 0, value: 0 },
-          arla: { transactions: 0, quantity: 0, value: 0 },
-        },
-      };
-      const fuelTotals = totals[entry.fuel];
-      const groupFuelTotals = group[entry.fuel];
-      const sourceFuelTotals = normalize(entry.station) === INTERNAL_STATION_KEY
-        ? group.internal[entry.fuel]
-        : group.external[entry.fuel];
-      fuelTotals.transactions += 1;
-      fuelTotals.quantity += entry.quantity;
-      fuelTotals.value += entry.value;
-      groupFuelTotals.transactions += 1;
-      groupFuelTotals.quantity += entry.quantity;
-      groupFuelTotals.value += entry.value;
-      sourceFuelTotals.transactions += 1;
-      sourceFuelTotals.quantity += entry.quantity;
-      sourceFuelTotals.value += entry.value;
-      groups.set(key, group);
-    });
-
-    return {
-      totals,
-      groups: Array.from(groups.values()).sort((first, second) =>
-        (second.diesel.quantity + second.arla.quantity) -
-        (first.diesel.quantity + first.arla.quantity) ||
-        first.plate.localeCompare(second.plate, "pt-BR") ||
-        first.driver.localeCompare(second.driver, "pt-BR")),
-    };
-  }
-
-  function createDivergenceReport(transactionSummary, analyticSummary) {
-    const summariesByPlate = [new Map(), new Map()];
-    const internalTransactionPlateKeys = new Set(
-      transactionSummary.groups
-        .filter((group) => group.internal.diesel.transactions || group.internal.arla.transactions)
-        .map((group) => comparisonPlateKey(group.plate)),
-    );
-    [transactionSummary, analyticSummary].forEach((summary, sourceIndex) => {
-      summary.groups.forEach((group) => {
-        if (!group.plate || normalize(group.plate) === normalize("Não informada")) return;
-        const key = comparisonPlateKey(group.plate);
-        const plateTotals = summariesByPlate[sourceIndex].get(key) ?? {
-          plate: group.plate,
-          diesel: { quantity: 0, value: 0 },
-          arla: { quantity: 0, value: 0 },
-        };
-        for (const fuel of ["diesel", "arla"]) {
-          const sourceTotals = sourceIndex === 1 && !internalTransactionPlateKeys.has(key)
-            ? group.external[fuel]
-            : group[fuel];
-          plateTotals[fuel].quantity += sourceTotals.quantity;
-          plateTotals[fuel].value += sourceTotals.value;
-        }
-        summariesByPlate[sourceIndex].set(key, plateTotals);
-      });
-    });
-
-    const metricDefinitions = [
-      { fuel: "diesel", field: "quantity", metric: "Diesel (L)", unit: "quantity", precision: 1000 },
-      { fuel: "diesel", field: "value", metric: "Valor diesel", unit: "currency", precision: 100 },
-      { fuel: "arla", field: "quantity", metric: "Arla (L)", unit: "quantity", precision: 1000 },
-      { fuel: "arla", field: "value", metric: "Valor Arla", unit: "currency", precision: 100 },
-    ];
-    const plateKeys = new Set([
-      ...summariesByPlate[0].keys(),
-      ...summariesByPlate[1].keys(),
-    ]);
-    const divergences = [];
-
-    plateKeys.forEach((key) => {
-      const transactionTotals = summariesByPlate[0].get(key);
-      const analyticTotals = summariesByPlate[1].get(key);
-      metricDefinitions.forEach(({ fuel, field, metric, unit, precision }) => {
-        const transactionValue = transactionTotals?.[fuel][field] ?? 0;
-        const analyticValue = analyticTotals?.[fuel][field] ?? 0;
-        const difference = transactionValue - analyticValue;
-        if (Math.round(transactionValue * precision) === Math.round(analyticValue * precision)) return;
-        divergences.push({
-          plate: transactionTotals?.plate ?? analyticTotals.plate,
-          metric,
-          unit,
-          transactionValue,
-          analyticValue,
-          difference,
-        });
-      });
-    });
-
-    divergences.sort((first, second) =>
-      first.plate.localeCompare(second.plate, "pt-BR") ||
-      metricDefinitions.findIndex((definition) => definition.metric === first.metric) -
-        metricDefinitions.findIndex((definition) => definition.metric === second.metric));
-    const totalsByMetric = metricDefinitions.map(({ metric, unit }) => {
-      const entries = divergences.filter((entry) => entry.metric === metric);
-      return {
-        metric,
-        unit,
-        count: entries.length,
-        totalDifference: entries.reduce((sum, entry) => sum + Math.abs(entry.difference), 0),
-      };
-    });
-    return {
-      divergences,
-      plateCount: new Set(divergences.map((entry) => normalize(entry.plate))).size,
-      totalsByMetric,
-    };
-  }
-
-  function comparisonPlateKey(plate) {
-    const normalized = normalize(plate);
-    return normalized === normalize("EMP0000") ? normalize("EMP000") : normalized;
   }
 
   function priceChangesByStation(entries) {
@@ -783,16 +638,39 @@
     }, expanded ? "Recolher" : "Expandir");
   }
 
-  function DetailedSourcePanel({ title, summary, contentId }) {
+  function ConsolidatedDetailsPanel({ summary, contentId }) {
     const [expanded, setExpanded] = useState(true);
-    const totalQuantity = summary.totals.diesel.quantity + summary.totals.arla.quantity;
+    const columns = SOURCES.flatMap((source) => FUELS.map((fuel) => ({
+      source,
+      fuel,
+      label: `${SOURCE_LABELS[source]} · ${FUEL_LABELS[fuel]}`,
+    })));
+    const renderSourceTotals = (totals, source, fuel) => {
+      const metric = totals[source][fuel];
+      return h("div", {
+        className: "detailed-source-cell",
+        "data-source": source,
+        "data-fuel": fuel,
+        "aria-label": `${SOURCE_LABELS[source]} · ${FUEL_LABELS[fuel]}: ${integer.format(metric.transactions)} abastecimentos, ${liters.format(metric.quantity)} litros, ${currency.format(metric.value)}`,
+      },
+      h("span", null, `${integer.format(metric.transactions)} abastecimentos`),
+      h("span", null, `${liters.format(metric.quantity)} L`),
+      h("strong", null, currency.format(metric.value)));
+    };
+    const rows = summary.groups.map((group) =>
+      h("tr", { key: group.plate },
+        h("td", null, h("strong", null, group.plate)),
+        h("td", null, group.drivers.length ? group.drivers.join(", ") : "Não informado"),
+        columns.map(({ source, fuel }) =>
+          h("td", { key: `${source}|${fuel}` },
+            renderSourceTotals(group.totals, source, fuel)))));
     return h("section", { className: "panel detailed-source" },
       h("div", { className: "panel-heading" },
         h("div", null,
-          h("p", { className: "eyebrow" }, "DETALHAMENTO POR ORIGEM"),
-          h("h2", null, title)),
+          h("p", { className: "eyebrow" }, "CONSOLIDADO POR PLACA"),
+          h("h2", null, "Abastecimentos por origem e combustível")),
         h("div", { className: "detailed-block-actions" },
-          h("span", { className: "panel-caption" }, `${liters.format(totalQuantity)} L no total`),
+          h("span", { className: "panel-caption" }, `${integer.format(summary.groups.length)} placas`),
           h("button", {
             className: "button button-outline collapse-toggle",
             type: "button",
@@ -801,101 +679,35 @@
             onClick: () => setExpanded((value) => !value),
           }, expanded ? "Recolher" : "Expandir"))),
       h("div", { className: "metrics-grid detailed-metrics" },
-        h(MetricCard, {
-          label: "DIESEL",
-          value: `${liters.format(summary.totals.diesel.quantity)} L`,
-          note: `${integer.format(summary.totals.diesel.transactions)} abastecimentos · ${currency.format(summary.totals.diesel.value)}`,
-          variant: "metric-blue",
-        }),
-        h(MetricCard, {
-          label: "ARLA 32",
-          value: `${liters.format(summary.totals.arla.quantity)} L`,
-          note: `${integer.format(summary.totals.arla.transactions)} abastecimentos · ${currency.format(summary.totals.arla.value)}`,
-          variant: "metric-green",
+        columns.map(({ source, fuel, label }, index) => {
+          const metric = summary.totals[source][fuel];
+          return h("article", {
+            key: `${source}|${fuel}`,
+            className: `metric-card ${["metric-blue", "metric-green", "metric-violet", "metric-dark"][index]}`,
+            "data-source": source,
+            "data-fuel": fuel,
+          },
+          h("span", { className: "metric-card-label" }, label),
+          h("strong", { className: "metric-card-value" }, `${liters.format(metric.quantity)} L`),
+          h("span", { className: "metric-card-note" },
+            `${integer.format(metric.transactions)} abastecimentos · ${currency.format(metric.value)}`));
         })),
       h("div", { id: contentId, className: `detailed-content${expanded ? "" : " is-collapsed"}` },
         summary.groups.length
           ? h("div", { className: "table-scroll" },
               h("table", { className: "detailed-table" },
                 h("thead", null, h("tr", null,
-                  h("th", null, "Placa"),
-                  h("th", null, "Motorista"),
-                  h("th", null, "Abast. diesel"),
-                  h("th", null, "Diesel (L)"),
-                  h("th", null, "Valor diesel"),
-                  h("th", null, "Abast. Arla"),
-                  h("th", null, "Arla (L)"),
-                  h("th", null, "Valor Arla"))),
-                h("tbody", null, summary.groups.map((group) =>
-                  h("tr", { key: `${group.plate}|${group.driver}` },
-                    h("td", null, h("strong", null, group.plate)),
-                    h("td", null, group.driver),
-                    h("td", null, integer.format(group.diesel.transactions)),
-                    h("td", { className: "volume-cell" }, liters.format(group.diesel.quantity)),
-                    h("td", { className: "money-cell" }, currency.format(group.diesel.value)),
-                    h("td", null, integer.format(group.arla.transactions)),
-                    h("td", { className: "volume-cell" }, liters.format(group.arla.quantity)),
-                    h("td", { className: "money-cell" }, currency.format(group.arla.value)))))))
+                  h("th", { scope: "col" }, "Placa"),
+                  h("th", { scope: "col" }, "Motorista(s)"),
+                  columns.map(({ source, fuel, label }) =>
+                    h("th", {
+                      key: `${source}|${fuel}`,
+                      scope: "col",
+                      "data-source": source,
+                      "data-fuel": fuel,
+                    }, label)))),
+                h("tbody", null, rows)))
           : h("p", { className: "table-empty" }, "Não há abastecimentos de diesel ou Arla para este arquivo.")));
-  }
-
-  function DivergencePanel({ report }) {
-    const [expanded, setExpanded] = useState(true);
-    const contentId = "divergence-detail-content";
-    const formatValue = (value, unit) => unit === "currency"
-      ? currency.format(value)
-      : `${liters.format(value)} L`;
-    const formatDifference = (value, unit) => {
-      const formatted = formatValue(value, unit);
-      return value > 0 ? `+${formatted}` : formatted;
-    };
-
-    return h("section", { className: "panel divergence-panel", "aria-label": "Divergências entre os relatórios" },
-      h("div", { className: "panel-heading" },
-        h("div", null,
-          h("p", { className: "eyebrow" }, "COMPARAÇÃO POR PLACA"),
-          h("h2", null, "Divergência")),
-        h("div", { className: "detailed-block-actions" },
-          h("span", { className: "panel-caption" },
-            `${integer.format(report.divergences.length)} diferença${report.divergences.length === 1 ? "" : "s"} em ${integer.format(report.plateCount)} placa${report.plateCount === 1 ? "" : "s"}`),
-          h("button", {
-            className: "button button-outline collapse-toggle",
-            type: "button",
-            "aria-expanded": String(expanded),
-            "aria-controls": contentId,
-            onClick: () => setExpanded((value) => !value),
-          }, expanded ? "Recolher" : "Expandir"))),
-      h("div", { className: "metrics-grid divergence-metrics", "aria-label": "Totais e quantidade de divergências por tipo" },
-        report.totalsByMetric.map((item, index) =>
-          h(MetricCard, {
-            key: item.metric,
-            label: `DIFERENÇA ${item.metric.toLocaleUpperCase("pt-BR")}`,
-            value: item.unit === "currency"
-              ? currency.format(item.totalDifference)
-              : `${liters.format(item.totalDifference)} L`,
-            note: `${integer.format(item.count)} placa${item.count === 1 ? "" : "s"} divergente${item.count === 1 ? "" : "s"}`,
-            variant: ["metric-blue", "metric-green", "metric-violet", "metric-dark"][index],
-          }))),
-      h("div", { id: contentId, className: `detailed-content${expanded ? "" : " is-collapsed"}` },
-        h("p", { className: "detailed-intro" }, "Os KPIs somam as diferenças absolutas por placa, sem cancelamento. Na tabela, a diferença é Transações menos Analítico; placas ausentes em um bloco são comparadas com total zero."),
-        report.divergences.length
-          ? h("div", { className: "table-scroll" },
-              h("table", { className: "detailed-table divergence-table" },
-                h("thead", null, h("tr", null,
-                  h("th", null, "Placa"),
-                  h("th", null, "Item divergente"),
-                  h("th", null, "Transações"),
-                  h("th", null, "Analítico"),
-                  h("th", null, "Diferença"))),
-                h("tbody", null, report.divergences.map((entry) =>
-                  h("tr", { key: `${entry.plate}|${entry.metric}` },
-                    h("td", null, h("strong", null, entry.plate)),
-                    h("td", null, entry.metric),
-                    h("td", null, formatValue(entry.transactionValue, entry.unit)),
-                    h("td", null, formatValue(entry.analyticValue, entry.unit)),
-                    h("td", { className: `divergence-value${entry.difference > 0 ? " is-positive" : " is-negative"}` },
-                      formatDifference(entry.difference, entry.unit)))))))
-          : h("p", { className: "table-empty" }, "Nenhuma divergência encontrada entre os blocos.")));
   }
 
   function priceChangeDirection(delta) {
@@ -1364,7 +1176,11 @@
         .filter(([uf]) => region === "TODAS" || uf === region)
         .map(([uf, ranked]) => ({ uf, stations: ranked.slice(0, 3) }))
         .sort((first, second) => first.uf.localeCompare(second.uf, "pt-BR"));
-      const consolidatedDetails = createDetailedSummary(enriched, includeUtilities);
+      const reconciledDetails = detailedModel.reconcileEntries(enriched, locations.detailedEntries);
+      const consolidatedDetails = {
+        ...detailedModel.aggregateByPlate(reconciledDetails.entries, { includeUtilities }),
+        excludedAnalyticCount: reconciledDetails.excludedAnalyticCount,
+      };
       return {
         total,
         visibleStations,
@@ -1701,7 +1517,11 @@
         ? h("section", { className: "detailed-report", "aria-label": "Detalhamento dos abastecimentos consolidados" },
               h("div", { className: "detailed-toolbar" },
               h("p", { className: "detailed-intro" },
-                "Os totais consolidados incluem Diesel e Arla 32 e são detalhados por placa e motorista."),
+                "Transações e Analítico representam a origem Cartão TruckPag: Transações é canônica quando há correspondência, e registros Analíticos sem par também entram. Assinando corresponde à origem Á Prazo. Cada placa aparece uma vez, com seus motoristas e totais por origem e combustível."),
+              computed.details.excludedAnalyticCount
+                ? h("p", { className: "detailed-intro", "aria-live": "polite" },
+                    `${integer.format(computed.details.excludedAnalyticCount)} registro(s) do Analítico foram excluídos do total Cartão TruckPag por identidade insuficiente ou ambígua.`)
+                : null,
                 h("label", { className: "marker-option detailed-marker-option" },
                   h("span", { className: "marker-filter-label" }, "Marcador"),
                   h("input", {
@@ -1711,8 +1531,7 @@
                     "aria-label": "Incluir placas do marcador utilitarios",
                   }),
                   h("span", null, "utilitarios"))),
-              h(DetailedSourcePanel, {
-                title: "Abastecimentos consolidados",
+              h(ConsolidatedDetailsPanel, {
                 summary: computed.details,
                 contentId: "consolidated-detail-content",
               }))

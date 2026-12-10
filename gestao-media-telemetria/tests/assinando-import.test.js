@@ -50,6 +50,7 @@ test("parses the Assinando columns and calculates price per liter", () => {
   assert.equal(entries[0].value, 65.4);
   assert.equal(entries[0].date.getSeconds(), 12);
   assert.equal(entries[0].fuel, "diesel");
+  assert.equal(entries[0].source, "a-prazo");
   assert.equal(entries[0].city, "Careaçu");
   assert.equal(entries[0].uf, "MG");
   assert.equal(summary.importedRows, 1);
@@ -128,6 +129,7 @@ test("converts the source into the dashboard model without duplicating its recor
   assert.equal(dataset.locations.detailedEntries.length, 1);
   assert.equal(dataset.locations.priceEntries.length, 1);
   assert.equal(dataset.transactions[0].fuel, "arla");
+  assert.equal(dataset.transactions[0].source, "a-prazo");
   assert.equal(dataset.locations.stationCities.get("MINAS GERAIS").size, 1);
 });
 
@@ -172,13 +174,33 @@ test("accumulates only new rows across imports and restores normalized records",
   assert.equal(accumulated.transactions.length, 2);
 
   const storedRecords = JSON.parse(JSON.stringify(
-    accumulated.records.map(({ sourceColumns, line }) => ({ sourceColumns, line })),
+    accumulated.records.map(({ source, sourceColumns, line }) => ({ source, sourceColumns, line })),
   ));
   const restored = restoreAssinandoDataset(storedRecords);
   assert.equal(restored.records.length, 2);
   assert.equal(restored.summary.addedRows, null);
   assert.deepEqual(restored.records.map(({ id }) => id), accumulated.records.map(({ id }) => id));
   assert.equal(restored.locations.priceEntries.length, 2);
+  assert.ok(restored.transactions.every(({ source }) => source === "a-prazo"));
+});
+
+test("restores legacy persisted records and re-tags them as Á Prazo", () => {
+  const dataset = createAssinandoDataset(`${header}\n${csvRow()}`);
+  const legacyRecords = dataset.records.map(({ sourceColumns, line }) => ({ sourceColumns, line }));
+  const restored = restoreAssinandoDataset(legacyRecords);
+
+  assert.equal(restored.transactions[0].source, "a-prazo");
+});
+
+test("rejects persisted Assinando records with a conflicting source", () => {
+  const dataset = createAssinandoDataset(`${header}\n${csvRow()}`);
+  const records = dataset.records.map(({ sourceColumns, line }) => ({
+    source: "cartão-truckpag",
+    sourceColumns,
+    line,
+  }));
+
+  assert.throws(() => restoreAssinandoDataset(records), /incompletos/);
 });
 
 test("rejects stored records whose identity does not match their source columns", () => {

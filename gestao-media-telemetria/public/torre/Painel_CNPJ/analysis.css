@@ -549,12 +549,10 @@ h1 {
 .detailed-source .panel-heading { align-items: center; }
 .metrics-grid.detailed-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
 .detailed-metrics .metric-card { min-height: 84px; }
-.detailed-table { min-width: 790px; }
-.divergence-table { min-width: 720px; }
-.metrics-grid.divergence-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 12px; }
-.divergence-value { font-weight: 750; white-space: nowrap; }
-.divergence-value.is-positive { color: #b02a37; }
-.divergence-value.is-negative { color: #286fc2; }
+.detailed-table { min-width: 1100px; }
+.detailed-source-cell { display: grid; gap: 3px; min-width: 145px; white-space: nowrap; }
+.detailed-source-cell span { color: var(--muted); font-size: 9px; }
+.detailed-source-cell strong { color: var(--text); font-size: 10px; }
 
 .metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .metric-card {
@@ -723,7 +721,6 @@ td strong { color: #34414d; font-size: 10px; font-weight: 650; }
 @media (max-width: 900px) {
   .page-shell { padding-right: 22px; padding-left: 22px; }
   .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .metrics-grid.divergence-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .regional-grid { grid-template-columns: 1fr; }
 }
 
@@ -892,8 +889,6 @@ td strong { color: #34414d; font-size: 10px; font-weight: 650; }
 .theme-dark .money-cell,
 .theme-dark .price-good,
 .theme-dark .change-reduction { color: #59d7a1; }
-.theme-dark .divergence-value.is-positive { color: #ff858d; }
-.theme-dark .divergence-value.is-negative { color: #9dc8ff; }
 .theme-dark .price-warn { color: #ffae72; }
 .theme-dark .change-increase { color: #ff858d; }
 .theme-dark .change-same { color: #b3bfcb; }

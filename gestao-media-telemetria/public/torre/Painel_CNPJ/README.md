@@ -145,6 +145,8 @@ O CSV analítico precisa localizar:
 - `Placa`
 - `Motorista`
 - `Data` e `Hora` podem ser usadas para histórico de preço
+- `Transacao` é exigida no cabeçalho, mas pode estar vazia em uma linha; nesse
+  caso, o pareamento alternativo do Detalhado depende de uma data disponível.
 
 Exemplo de transação:
 
@@ -161,6 +163,8 @@ Transacao;Estabelecimento;Cidade;Placa;Motorista;Litragem;Combustivel;Preco Tran
 ```
 
 O sistema aceita ponto e vírgula como separador, ignora linhas de totais e rejeita litros não positivos ou valores inválidos.
+
+Os exemplos acima são fixtures representativas do esquema documentado. Não há CSV bruto de produção TruckPag neste workspace, portanto eles não comprovam a validação contra um arquivo real.
 
 ### Arquivo adicional: Assinando
 
@@ -259,7 +263,6 @@ Quando marcado:
 - As placas utilitárias participam dos KPIs.
 - Participam das tabelas.
 - Participam dos detalhamentos.
-- Participam da comparação de divergências.
 
 Quando desmarcado:
 
@@ -271,8 +274,6 @@ Exemplo: considerando `216.897,084 L` e `R$ 1.443.485,26` com o marcador marcado
 
 - Preço médio = `R$ 1.443.485,26 ÷ 216.897,084 = R$ 6,65/L`, aproximadamente.
 - Ao desmarcar o marcador, se permanecerem `216.635,084 L` e `R$ 1.441.813,70`, o preço médio passa a ser recalculado sobre esses novos totais.
-
-No detalhamento analítico, `EMP0000` é tratado como equivalente de `EMP000` para evitar falsos desvios entre os arquivos.
 
 ## Indicadores principais
 
@@ -477,9 +478,9 @@ Exemplo de arquivo exportado:
 As abas aparecem depois que os dois arquivos são importados.
 
 - `Visão geral`: KPIs, variação de preços, volume por posto e rankings.
-- `Detalhado`: tabelas agrupadas por origem e comparação de divergências.
+- `Detalhado`: uma tabela consolidada por placa, com contagens, litros e valores discriminados por origem e combustível.
 
-Cada bloco detalhado possui botão próprio:
+O bloco detalhado possui controle próprio:
 
 - `Recolher`: oculta a tabela, mantendo os KPIs.
 - `Expandir`: mostra a tabela novamente.
@@ -488,86 +489,27 @@ Na visão geral, os blocos **Volume por posto**, **Melhor preço por UF**, **Pio
 
 ## Aba Detalhado
 
-### Bloco Transações
+A tabela apresenta uma única linha por placa. Motoristas associados aparecem juntos
+na coluna **Motorista(s)** e não particionam os totais. Placas não informadas são
+agrupadas como `Não informada`.
 
-Agrupa os dados do CSV de transações por:
+Cada combinação de origem e combustível mostra quantidade de abastecimentos,
+litros e valor. Os totais dessas quatro combinações são apresentados nos cartões;
+o marcador **utilitarios** controla sua inclusão.
 
-- Placa
-- Motorista
+- **Cartão TruckPag** (`cartão-truckpag`): origem comum aos arquivos Transações
+  e Analítico. Para o Detalhado, IDs opacos não vazios (trim, sem conversão
+  numérica) são deduplicados: Transações é canônica quando há o mesmo ID, e
+  IDs Analíticos novos entram uma vez. IDs diferentes nunca são unidos.
+  Quando um lado não tem ID, o pareamento alternativo exige correspondência
+  única por dia, estabelecimento normalizado, placa, combustível, litragem e
+  valor. Linhas Analíticas sem identidade suficiente ou com colisão são
+  excluídas do total e sua quantidade é informada no próprio Detalhado.
+- **Á Prazo** (`a-prazo`): registros importados do arquivo Assinando.
 
-Exibe:
-
-- Quantidade de abastecimentos de diesel
-- Volume de diesel
-- Valor de diesel
-- Quantidade de abastecimentos de Arla 32
-- Volume de Arla 32
-- Valor de Arla 32
-
-### Bloco Analítico
-
-Apresenta os mesmos agrupamentos usando o CSV analítico.
-
-Exemplo:
-
-| Placa | Motorista | Abast. diesel | Diesel (L) | Valor diesel |
-| --- | --- | ---: | ---: | ---: |
-| ABC1234 | JOÃO | 2 | 200,00 | R$ 1.400,00 |
-
-Placas sem valor são exibidas como `Não informada`. Motoristas ausentes são exibidos como `Não informado`.
-
-### Bloco Divergência
-
-Compara as duas origens por placa.
-
-Para diesel e Arla 32, compara separadamente:
-
-- Litros
-- Valor total
-
-A diferença segue a regra:
-
-```text
-Diferença = Transações - Analítico
-```
-
-Exemplo:
-
-| Placa | Item | Transações | Analítico | Diferença |
-| --- | --- | ---: | ---: | ---: |
-| ABC1234 | Diesel (L) | 100,00 L | 90,00 L | +10,00 L |
-| ABC1234 | Valor diesel | R$ 700,00 | R$ 630,00 | +R$ 70,00 |
-
-Interpretação:
-
-- Diferença positiva: o CSV de transações possui mais volume ou valor.
-- Diferença negativa: o CSV analítico possui mais volume ou valor.
-- Diferença zero: os dois arquivos possuem o mesmo valor.
-
-### KPIs da divergência
-
-Para cada tipo de diferença, o painel mostra:
-
-- Soma das diferenças absolutas, sem cancelamento.
-- Número de placas divergentes.
-
-Exemplo: duas placas com diferenças de `+10 L` e `-10 L` produzem:
-
-```text
-Diferença Diesel = 10 L + 10 L = 20 L
-Quantidade de placas divergentes = 2
-```
-
-Placas presentes em apenas uma origem são comparadas contra zero na outra origem.
-
-Placas sem identificação não são incluídas na comparação por placa.
-
-Para a Bomba Interna, o painel analítico usa dados externos ou internos conforme o indicador interno encontrado no CSV de transações:
-
-- Se a placa tiver abastecimento interno em Transações, a comparação usa o bloco interno do Analítico.
-- Caso contrário, usa o bloco externo do Analítico.
-
-O marcador utilitarios é aplicado antes da comparação. A equivalência `EMP0000 = EMP000` evita divergência falsa entre os formatos.
+Os totais gerais e por placa usam Transações mais Assinando, uma vez por registro.
+O fluxo separado **Bomba Interna** na visão geral continua baseado nos registros
+analíticos correspondentes e não constitui uma terceira origem nesta tabela.
 
 ## Compartilhamento de dados e persistência
 
@@ -646,10 +588,9 @@ Exemplos:
 ### Verificar uma placa específica
 
 1. Abra `Detalhado`.
-2. Consulte o bloco `Transações`.
-3. Consulte o bloco `Analítico`.
-4. Localize a placa na tabela `Divergência`.
-5. Confirme litro e valor em cada origem.
+2. Localize a placa na tabela única.
+3. Consulte os valores em `Cartão TruckPag` e `Á Prazo`, separando Diesel e Arla 32.
+4. Confira quantidade, litros e valor de cada combinação.
 
 ### Investigar um aumento de preço
 

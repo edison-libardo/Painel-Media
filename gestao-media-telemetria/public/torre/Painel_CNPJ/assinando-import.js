@@ -315,6 +315,7 @@ function createAssinandoEntry(cells, line, locationOverrides = new Map()) {
   identityValues[8] = stationKey;
   return {
     id: `assinando:${JSON.stringify(identityValues)}`,
+    source: "a-prazo",
     sourceColumns,
     plate: String(cells[1] ?? "").trim(),
     driver: String(cells[9] ?? "").trim(),
@@ -491,6 +492,7 @@ function restoreAssinandoDataset(records, locationOverrides = {}) {
   for (const record of records) {
     if (!record ||
         (record.id !== undefined && typeof record.id !== "string") ||
+        (record.source !== undefined && record.source !== "a-prazo") ||
         !Array.isArray(record.sourceColumns)) {
       throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
     }
