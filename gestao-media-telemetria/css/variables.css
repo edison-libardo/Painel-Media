@@ -1,5 +1,11 @@
 :root {
   color-scheme: light;
+  --theme-page: #f8fafc;
+  --theme-surface: #ffffff;
+  --theme-surface-raised: #f1f5f9;
+  --theme-text: #0f172a;
+  --theme-text-secondary: #475569;
+  --theme-border: #cbd5e1;
   --color-brand: #1c1e21;
   --color-brand-secondary: #383d43;
   --color-accent: #0284c7;
@@ -10,4 +16,14 @@
   --color-outline: #cbd5e1;
   --font-interface: "Inter", sans-serif;
   --font-monospace: "Roboto Mono", monospace;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --theme-page: #141a22;
+  --theme-surface: #1d252f;
+  --theme-surface-raised: #27313d;
+  --theme-text: #e5ebf2;
+  --theme-text-secondary: #aab6c3;
+  --theme-border: #3a4653;
 }

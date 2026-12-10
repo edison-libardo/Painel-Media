@@ -303,3 +303,84 @@ footer span { color: var(--gold); }
   .card-footer { align-items: flex-start; flex-direction: column; }
   .card-footer .button { align-self: flex-end; }
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e5ebf2;
+  background: #121922;
+  --wine: #e3c47e;
+  --wine-light: #f0d69b;
+  --gold: #dfc078;
+  --parchment: #202a35;
+  --muted: #aab6c3;
+  --border: #3a4653;
+}
+
+:root[data-theme="dark"] body::before {
+  background:
+    linear-gradient(rgba(10, 15, 21, .86), rgba(10, 15, 21, .86)),
+    url("./assets/roman-palace-base.jpg") center bottom / 100% auto no-repeat,
+    url("./assets/roman-palace-top.jpg") center top / 100% auto no-repeat,
+    url("./assets/roman-palace-extension.jpg") center 28.27vw / 100% auto repeat-y,
+    #121922;
+}
+
+:root[data-theme="dark"] .dropzone,
+:root[data-theme="dark"] .empty-state,
+:root[data-theme="dark"] .link-form,
+:root[data-theme="dark"] .link-item {
+  border-color: var(--border);
+  background: #1b2530;
+}
+
+:root[data-theme="dark"] .dropzone:hover,
+:root[data-theme="dark"] .dropzone.is-dragging,
+:root[data-theme="dark"] .button-outline:hover,
+:root[data-theme="dark"] .icon-button:hover {
+  background: #2a3745;
+}
+
+:root[data-theme="dark"] .message-card {
+  border-color: var(--border);
+  background: var(--parchment);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+}
+
+:root[data-theme="dark"] .card-top { border-color: var(--border); }
+:root[data-theme="dark"] .button-primary {
+  border-color: #9c793a;
+  background: #765a2d;
+}
+:root[data-theme="dark"] .button-primary:hover:not(:disabled) { background: #8a6c38; }
+:root[data-theme="dark"] .button-outline { border-color: #586574; color: #e3c47e; }
+:root[data-theme="dark"] .button-quiet,
+:root[data-theme="dark"] .text-button { color: #e3c47e; }
+:root[data-theme="dark"] .button-danger { border-color: #654448; color: #ff9a9e; }
+:root[data-theme="dark"] .button-danger:hover { background: #40272b; }
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .message-label textarea,
+:root[data-theme="dark"] #manual-text,
+:root[data-theme="dark"] .link-field input,
+:root[data-theme="dark"] .link-search input {
+  border-color: #465361;
+  background: #17212b;
+  color: #e5ebf2;
+}
+
+:root[data-theme="dark"] .field span,
+:root[data-theme="dark"] .message-label > span,
+:root[data-theme="dark"] .link-field > span { color: #aab6c3; }
+:root[data-theme="dark"] .or-divider { color: #aab6c3; }
+:root[data-theme="dark"] .status.error { color: #ff9a9e; }
+:root[data-theme="dark"] .status.success { color: #77d7ad; }
+:root[data-theme="dark"] .link-info a { color: #9dc8a9; }
+:root[data-theme="dark"] .link-info strong { color: #e3c47e; }
+:root[data-theme="dark"] .icon-button { color: #ffb1b2; }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-switch *,
+  .theme-switch *::before,
+  .theme-switch *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

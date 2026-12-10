@@ -162,6 +162,44 @@
   opacity: 0.72;
 }
 
+:root[data-theme="dark"] body.login-page {
+  color: #e5ebf2;
+  background-color: #111820;
+  background-image:
+    linear-gradient(rgba(7, 12, 18, 0.76), rgba(7, 12, 18, 0.76)),
+    url("../assets/images/login-background.png");
+}
+
+:root[data-theme="dark"] .login-card {
+  border-color: rgba(148, 163, 184, 0.25);
+  background: rgba(27, 35, 45, 0.96);
+}
+
+:root[data-theme="dark"] .login-card h1,
+:root[data-theme="dark"] .login-form > label,
+:root[data-theme="dark"] .login-options,
+:root[data-theme="dark"] .login-options a {
+  color: #e5ebf2;
+}
+
+:root[data-theme="dark"] .login-subtitle { color: #aab6c3; }
+:root[data-theme="dark"] .login-form > input {
+  border-color: #465361;
+  background: #202a35;
+  color: #e5ebf2;
+}
+:root[data-theme="dark"] .login-form > input::placeholder { color: #9aa7b5; }
+:root[data-theme="dark"] .login-form > input:focus {
+  border-color: #81b9ea;
+  background: #263341;
+  box-shadow: 0 0 0 3px rgba(129, 185, 234, 0.16);
+}
+:root[data-theme="dark"] .remember-option input { accent-color: #81b9ea; }
+:root[data-theme="dark"] #login-submit { background: #2878e8; }
+:root[data-theme="dark"] #login-submit:hover:not(:disabled) { background: #1f67c4; }
+:root[data-theme="dark"] .login-notice { color: #82d6a9; }
+:root[data-theme="dark"] .login-error { color: #ff9a9e; }
+
 @media (max-width: 480px) {
   .login-shell {
     padding: 18px;

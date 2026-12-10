@@ -40,6 +40,7 @@ const STATION_ROWS = [
   ["PAPA LEGUAS I", "Itaobim", "MG"],
   ["PAPA LEGUAS III", "Itatim", "BA"],
   ["PARCEIRO", "Eunápolis", "BA"],
+  ["PARACATU", "Paracatu", "MG"],
   ["PARQUE DOS COQUEIROS", "Itatim", "BA"],
   ["PERIQUITO", "Itambacuri", "MG"],
   ["PINHEIROS", "Gov. Valadares", "MG"],
@@ -91,6 +92,30 @@ function createStationLocations() {
 const stationLocations = createStationLocations();
 const SOURCE_COLUMN_COUNT = 11;
 const LITER_UNITS = new Set(["L", "LT", "LTS", "LITRO", "LITROS"]);
+const BRAZILIAN_UFS = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA",
+  "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN",
+  "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+]);
+
+function normalizeLocationOverrides(overrides) {
+  if (overrides == null) return new Map();
+  if (!(overrides instanceof Map) && (typeof overrides !== "object" || Array.isArray(overrides))) {
+    throw new Error("As conciliações salvas dos postos são inválidas.");
+  }
+
+  const locations = new Map();
+  for (const [station, location] of overrides instanceof Map ? overrides : Object.entries(overrides)) {
+    const key = normalizeStationName(station);
+    const city = String(location?.city ?? "").trim();
+    const uf = String(location?.uf ?? "").trim().toUpperCase();
+    if (!key || !city || !BRAZILIAN_UFS.has(uf)) {
+      throw new Error(`A cidade/UF salva para o posto "${station}" é inválida.`);
+    }
+    locations.set(key, { city, uf });
+  }
+  return locations;
+}
 
 function detectDelimiter(text) {
   const firstLine = text.split(/\r\n|\n|\r/).find((line) => line.trim()) ?? "";
@@ -254,7 +279,7 @@ function normalizeIdentityText(value) {
     .toLocaleUpperCase("pt-BR");
 }
 
-function createAssinandoEntry(cells, line) {
+function createAssinandoEntry(cells, line, locationOverrides = new Map()) {
   if (cells.length < SOURCE_COLUMN_COUNT) {
     throw new Error(`Linha incompleta no CSV Assinando (${line}); são necessárias as colunas A a K.`);
   }
@@ -276,7 +301,7 @@ function createAssinandoEntry(cells, line) {
   }
 
   const stationKey = normalizeStationName(station);
-  const location = stationLocations.get(stationKey) ?? {
+  const location = locationOverrides.get(stationKey) ?? stationLocations.get(stationKey) ?? {
     city: "Cidade não identificada",
     uf: "N/D",
   };
@@ -309,7 +334,8 @@ function createAssinandoEntry(cells, line) {
   };
 }
 
-function parseAssinandoFile(text) {
+function parseAssinandoFile(text, locationOverrides = {}) {
+  const normalizedOverrides = normalizeLocationOverrides(locationOverrides);
   const content = String(text ?? "").replace(/^\uFEFF/, "");
   const rows = parseDelimitedText(content, detectDelimiter(content));
   const headerIndex = findHeaderRow(rows);
@@ -330,7 +356,7 @@ function parseAssinandoFile(text) {
       continue;
     }
 
-    const entry = createAssinandoEntry(cells, line);
+    const entry = createAssinandoEntry(cells, line, normalizedOverrides);
     if (seenRows.has(entry.id)) {
       duplicateRows += 1;
       continue;
@@ -397,15 +423,16 @@ function createAssinandoDatasetFromEntries(entries, summary) {
   };
 }
 
-function createAssinandoDataset(text, previousEntries = []) {
-  const parsed = parseAssinandoFile(text);
+function createAssinandoDataset(text, previousEntries = [], locationOverrides = {}) {
+  const normalizedOverrides = normalizeLocationOverrides(locationOverrides);
+  const parsed = parseAssinandoFile(text, normalizedOverrides);
   const entries = [];
   const seenRows = new Set();
   for (const previous of previousEntries) {
     if (!previous || typeof previous.id !== "string" || !Array.isArray(previous.sourceColumns)) {
       throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
     }
-    const entry = createAssinandoEntry(previous.sourceColumns, previous.line);
+    const entry = createAssinandoEntry(previous.sourceColumns, previous.line, normalizedOverrides);
     if (!entry || entry.id !== previous.id) {
       throw new Error("Um registro Assinando salvo não corresponde às colunas de origem.");
     }
@@ -453,7 +480,8 @@ function mergeAssinandoDataset(transactions, locations, assinandoDataset) {
   };
 }
 
-function restoreAssinandoDataset(records) {
+function restoreAssinandoDataset(records, locationOverrides = {}) {
+  const normalizedOverrides = normalizeLocationOverrides(locationOverrides);
   if (!Array.isArray(records)) {
     throw new Error("Os registros Assinando salvos estão inválidos; limpe os dados e importe novamente.");
   }
@@ -466,7 +494,7 @@ function restoreAssinandoDataset(records) {
         !Array.isArray(record.sourceColumns)) {
       throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
     }
-    const entry = createAssinandoEntry(record.sourceColumns, record.line);
+    const entry = createAssinandoEntry(record.sourceColumns, record.line, normalizedOverrides);
     if (!entry || (record.id !== undefined && entry.id !== record.id)) {
       throw new Error("Um registro Assinando salvo não corresponde às colunas de origem.");
     }

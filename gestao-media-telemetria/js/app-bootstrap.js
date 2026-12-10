@@ -214,7 +214,7 @@ try {
       const header = document.querySelector("body > header > div");
       if (header) {
         const account = document.createElement("div");
-        account.className = "flex items-center gap-2 text-xs";
+        account.className = "flex flex-wrap items-center justify-end gap-2 text-xs";
         const identity = document.createElement("span");
         identity.className = "text-white";
         identity.textContent = `${access.user.email} (${access.role})`;
@@ -236,7 +236,7 @@ try {
             window.alert(`N\u00e3o foi poss\u00edvel encerrar a sess\u00e3o: ${error.message}`);
           }
         });
-        account.append(identity, signOut);
+        account.append(identity, window.PainelTheme.createToggle(), signOut);
         header.append(account);
       }
 

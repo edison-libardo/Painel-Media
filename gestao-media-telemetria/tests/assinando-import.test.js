@@ -204,7 +204,42 @@ test("rejects unclosed quoted fields and files without supported fuel rows", () 
 });
 
 test("contains only location fields from the supplied station workbook", () => {
-  assert.equal(stationLocations.size, 46);
+  assert.equal(stationLocations.size, 47);
   assert.equal(stationLocations.get("MOC 135").city, "Montes Claros");
   assert.equal(stationLocations.get("MOC 135").uf, "MG");
+});
+
+test("reconciles POSTO PARACATU with Paracatu/MG", () => {
+  const { entries, summary } = parseAssinandoFile(
+    `${header}\n${csvRow({ station: "POSTO PARACATU" })}`,
+  );
+
+  assert.equal(entries[0].city, "Paracatu");
+  assert.equal(entries[0].uf, "MG");
+  assert.equal(summary.unmatchedStations.length, 0);
+});
+
+test("applies and restores city/UF corrections for unmapped stations", () => {
+  const stationLocations = {
+    "POSTO NOVO": { city: "Paracatu", uf: "MG" },
+  };
+  const dataset = createAssinandoDataset(
+    `${header}\n${csvRow({ station: "NOVO" })}`,
+    [],
+    stationLocations,
+  );
+  const restored = restoreAssinandoDataset(dataset.records, stationLocations);
+
+  assert.equal(dataset.transactions[0].city, "Paracatu");
+  assert.equal(dataset.transactions[0].uf, "MG");
+  assert.equal(dataset.summary.unmatchedStations.length, 0);
+  assert.equal(restored.transactions[0].city, "Paracatu");
+  assert.equal(restored.transactions[0].uf, "MG");
+});
+
+test("rejects invalid city/UF corrections", () => {
+  assert.throws(() => parseAssinandoFile(
+    `${header}\n${csvRow({ station: "POSTO NOVO" })}`,
+    { "POSTO NOVO": { city: "Paracatu", uf: "XX" } },
+  ));
 });

@@ -657,7 +657,6 @@
   const appLayout = document.querySelector(".app-layout");
   const sidebarToggle = document.querySelector(".sidebar-toggle");
   const fuelMenu = document.querySelector("#fuel-analysis-menu");
-  const themeToggle = document.querySelector(".theme-toggle");
 
   function readUiState() {
     try {
@@ -673,6 +672,9 @@
   }
 
   const uiState = readUiState();
+  if (window.PainelTheme.getStoredTheme() === null && uiState.darkMode === true) {
+    window.PainelTheme.setTheme("dark");
+  }
   if (uiState.menuOpen) {
     fuelMenu.open = true;
   }
@@ -684,24 +686,8 @@
     String(!appLayout.classList.contains("sidebar-collapsed")),
   );
 
-  function applyTheme(darkMode) {
-    appLayout.classList.toggle("theme-dark", darkMode);
-    themeToggle.setAttribute("aria-label", darkMode ? "Ativar modo claro" : "Ativar modo escuro");
-    themeToggle.setAttribute("title", darkMode ? "Ativar modo claro" : "Ativar modo escuro");
-    themeToggle.setAttribute("aria-pressed", String(darkMode));
-    themeToggle.querySelector("span").textContent = darkMode ? "☀" : "☾";
-  }
-
-  applyTheme(uiState.darkMode === true);
-
   fuelMenu.addEventListener("toggle", () => {
     saveUiState({ menuOpen: fuelMenu.open });
-  });
-
-  themeToggle.addEventListener("click", () => {
-    const darkMode = !appLayout.classList.contains("theme-dark");
-    applyTheme(darkMode);
-    saveUiState({ darkMode });
   });
 
   sidebarToggle.addEventListener("click", () => {

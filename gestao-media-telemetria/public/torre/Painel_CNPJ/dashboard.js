@@ -371,15 +371,19 @@
   function restoreAssinandoFile(savedFile) {
     const { createAssinandoDataset, restoreAssinandoDataset } = window.PainelAssinando;
     return Array.isArray(savedFile.records)
-      ? restoreAssinandoDataset(savedFile.records)
-      : restoreAssinandoDataset(createAssinandoDataset(savedFile.text).records);
+      ? restoreAssinandoDataset(savedFile.records, savedFile.stationLocations ?? {})
+      : restoreAssinandoDataset(
+          createAssinandoDataset(savedFile.text, [], savedFile.stationLocations ?? {}).records,
+          savedFile.stationLocations ?? {},
+        );
   }
 
-  function saveAssinandoFile(fileName, records) {
+  function saveAssinandoFile(fileName, records, stationLocations) {
     const snapshot = readSavedAnalysis();
     snapshot.files.assinando = {
       fileName,
       records: records.map(({ sourceColumns, line }) => ({ sourceColumns, line })),
+      stationLocations,
     };
     delete snapshot.activeSource;
     delete snapshot.previousPrices;
@@ -1121,6 +1125,9 @@
     const [analyticFile, setAnalyticFile] = useState("");
     const [assinandoFile, setAssinandoFile] = useState("");
     const [assinandoSummary, setAssinandoSummary] = useState(null);
+    const [pendingAssinandoImport, setPendingAssinandoImport] = useState(null);
+    const [stationCorrections, setStationCorrections] = useState({});
+    const [stationCorrectionError, setStationCorrectionError] = useState("");
     const [changeRowLimit, setChangeRowLimit] = useState("10");
     const [changeColorOrder, setChangeColorOrder] = useState("green-red");
     const [changeSortMode, setChangeSortMode] = useState("variation");
@@ -1138,7 +1145,10 @@
     const [loading, setLoading] = useState("");
     const [sidebarCollapsed, setSidebarCollapsed] = useState(initialUiState.sidebarCollapsed === true);
     const [sidebarExpanded, setSidebarExpanded] = useState(false);
-    const [darkMode, setDarkMode] = useState(initialUiState.darkMode === true);
+    const [darkMode, setDarkMode] = useState(() => {
+      const savedTheme = window.PainelTheme.getStoredTheme();
+      return savedTheme === null ? initialUiState.darkMode === true : savedTheme === "dark";
+    });
     const [menuOpen, setMenuOpen] = useState(initialUiState.menuOpen === true);
 
     function toggleSidebar() {
@@ -1236,6 +1246,21 @@
       restoreSavedAnalysis();
       return () => { cancelled = true; };
     }, []);
+
+    useEffect(() => {
+      const synchronizeTheme = () => setDarkMode(window.PainelTheme.getTheme() === "dark");
+      window.addEventListener("themechange", synchronizeTheme);
+      if (window.PainelTheme.getStoredTheme() === null && initialUiState.darkMode === true) {
+        window.PainelTheme.setTheme("dark");
+      }
+      return () => window.removeEventListener("themechange", synchronizeTheme);
+    }, []);
+
+    useEffect(() => {
+      if (pendingAssinandoImport) {
+        document.getElementById("station-city-0")?.focus();
+      }
+    }, [pendingAssinandoImport]);
 
     const computed = useMemo(() => {
       if (!transactions || !locations) return null;
@@ -1359,6 +1384,69 @@
       };
     }, [transactions, locations, fuel, cnpj, region, includeUtilities]);
 
+    function completeAssinandoImport(fileName, dataset, stationLocations) {
+      const snapshot = readSavedAnalysis();
+      const baseTransactions = snapshot.files.transactions
+        ? parseTransactionFile(snapshot.files.transactions.text)
+        : legacyTransactions ?? [];
+      const baseLocations = snapshot.files.analytic
+        ? parseAnalyticFile(snapshot.files.analytic.text)
+        : legacyLocations ?? createEmptyLocations();
+      const merged = window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, dataset);
+      saveAssinandoFile(fileName, dataset.records, stationLocations);
+      setTransactions(merged.transactions);
+      setLocations(merged.locations);
+      setAssinandoFile(fileName);
+      setAssinandoSummary(dataset.summary);
+      setTransactionFile(snapshot.files.transactions?.fileName ?? transactionFile);
+      setAnalyticFile(snapshot.files.analytic?.fileName ?? analyticFile);
+      setActiveTab("analysis");
+      setCnpj("TODOS");
+      setRegion("TODAS");
+    }
+
+    function cancelAssinandoCorrections() {
+      setPendingAssinandoImport(null);
+      setStationCorrections({});
+      setStationCorrectionError("");
+    }
+
+    function confirmAssinandoCorrections(event) {
+      event.preventDefault();
+      if (!pendingAssinandoImport) return;
+
+      const stationLocations = { ...pendingAssinandoImport.stationLocations };
+      for (const station of pendingAssinandoImport.unmatchedStations) {
+        const correction = stationCorrections[station];
+        const city = String(correction?.city ?? "").trim();
+        const uf = String(correction?.uf ?? "").trim().toUpperCase();
+        if (!city || !BRAZILIAN_UFS.includes(uf)) {
+          setStationCorrectionError("Informe uma cidade e selecione uma UF válida para cada posto.");
+          return;
+        }
+        stationLocations[station] = { city, uf };
+      }
+
+      try {
+        const { createAssinandoDataset } = window.PainelAssinando;
+        const dataset = createAssinandoDataset(
+          pendingAssinandoImport.text,
+          pendingAssinandoImport.previousEntries,
+          stationLocations,
+        );
+        if (dataset.summary.unmatchedStations.length) {
+          throw new Error("Ainda há postos sem cidade/UF. Confira as associações informadas.");
+        }
+        completeAssinandoImport(pendingAssinandoImport.fileName, dataset, stationLocations);
+        cancelAssinandoCorrections();
+        setErrors([]);
+      } catch (error) {
+        setStationCorrectionError(
+          error instanceof Error ? error.message : "Não foi possível aplicar as conciliações informadas.",
+        );
+      }
+    }
+
     async function handleUpload(kind, event) {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
@@ -1369,28 +1457,27 @@
         const text = await decodeFile(file);
         if (kind === "assinando") {
           const snapshot = readSavedAnalysis();
-          const { createAssinandoDataset, mergeAssinandoDataset } = window.PainelAssinando;
+          const { createAssinandoDataset } = window.PainelAssinando;
+          const stationLocations = snapshot.files.assinando?.stationLocations ?? {};
           const previousEntries = snapshot.files.assinando
             ? restoreAssinandoFile(snapshot.files.assinando).records
             : [];
-          const dataset = createAssinandoDataset(text, previousEntries);
-          const baseTransactions = snapshot.files.transactions
-            ? parseTransactionFile(snapshot.files.transactions.text)
-            : legacyTransactions ?? [];
-          const baseLocations = snapshot.files.analytic
-            ? parseAnalyticFile(snapshot.files.analytic.text)
-            : legacyLocations ?? createEmptyLocations();
-          const merged = mergeAssinandoDataset(baseTransactions, baseLocations, dataset);
-          saveAssinandoFile(file.name, dataset.records);
-          setTransactions(merged.transactions);
-          setLocations(merged.locations);
-          setAssinandoFile(file.name);
-          setAssinandoSummary(dataset.summary);
-          setTransactionFile(snapshot.files.transactions?.fileName ?? transactionFile);
-          setAnalyticFile(snapshot.files.analytic?.fileName ?? analyticFile);
-          setActiveTab("analysis");
-          setCnpj("TODOS");
-          setRegion("TODAS");
+          const dataset = createAssinandoDataset(text, previousEntries, stationLocations);
+          if (dataset.summary.unmatchedStations.length) {
+            setPendingAssinandoImport({
+              fileName: file.name,
+              text,
+              previousEntries,
+              stationLocations,
+              unmatchedStations: dataset.summary.unmatchedStations,
+            });
+            setStationCorrections(Object.fromEntries(
+              dataset.summary.unmatchedStations.map((station) => [station, { city: "", uf: "" }]),
+            ));
+            setStationCorrectionError("");
+            return;
+          }
+          completeAssinandoImport(file.name, dataset, stationLocations);
           return;
         }
 
@@ -1520,19 +1607,7 @@
             onClick: toggleSidebar,
           }, h("span", { "aria-hidden": true }, "☰")),
           h("div", { className: "topbar-tools" },
-            h("span", { className: "topbar-tag" }, "ANÁLISE DE VOLUME E PREÇO/LITRO"),
-            h("button", {
-              className: "theme-toggle",
-              type: "button",
-              onClick: () => setDarkMode((enabled) => {
-                const next = !enabled;
-                saveUiState({ darkMode: next });
-                return next;
-              }),
-              "aria-label": darkMode ? "Ativar modo claro" : "Ativar modo escuro",
-              "aria-pressed": String(darkMode),
-              title: darkMode ? "Ativar modo claro" : "Ativar modo escuro",
-            }, h("span", { "aria-hidden": true }, darkMode ? "☀" : "☾")))),
+            h("span", { className: "topbar-tag" }, "ANÁLISE DE VOLUME E PREÇO/LITRO"))),
       h("main", { className: `page-shell${ready && activeTab !== "analysis" ? " is-tabbed" : ""}` },
         h("section", { className: "page-heading" },
           h("div", null,
@@ -1895,9 +1970,92 @@
 
               h("p", { className: "method-note" },
                 "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente do consolidado para cada posto no mês completo. ",
-                "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento; no Assinando, é conciliada pelo nome do posto. Postos sem correspondência permanecem não conciliados. ",
+                "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento; no Assinando, postos sem correspondência abrem uma etapa de correção antes da importação. ",
                 "Assinando não informa CNPJ de filial e é considerado apenas em Todas as filiais. A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ.")),
 
+        pendingAssinandoImport
+          ? h("div", { className: "station-correction-backdrop", role: "presentation" },
+              h("section", {
+                className: "station-correction-dialog",
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-labelledby": "station-correction-title",
+                "aria-describedby": "station-correction-description",
+                onKeyDown: (event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    cancelAssinandoCorrections();
+                  } else if (event.key === "Tab") {
+                    const controls = Array.from(
+                      event.currentTarget.querySelectorAll("input, select, button"),
+                    ).filter((control) => !control.disabled);
+                    const first = controls[0];
+                    const last = controls[controls.length - 1];
+                    if (event.shiftKey && document.activeElement === first) {
+                      event.preventDefault();
+                      last?.focus();
+                    } else if (!event.shiftKey && document.activeElement === last) {
+                      event.preventDefault();
+                      first?.focus();
+                    }
+                  }
+                },
+              },
+                h("div", { className: "station-correction-heading" },
+                  h("p", { className: "eyebrow" }, "CONCILIAÇÃO DE POSTOS"),
+                  h("h2", { id: "station-correction-title" }, "Informe cidade e UF")),
+                h("p", { id: "station-correction-description", className: "station-correction-description" },
+                  `Não foi possível identificar a localização de ${pendingAssinandoImport.unmatchedStations.length} posto(s) no arquivo “${pendingAssinandoImport.fileName}”. Associe cada posto a uma cidade e UF para concluir a importação.`),
+                h("form", { onSubmit: confirmAssinandoCorrections },
+                  h("div", { className: "station-correction-list" },
+                    pendingAssinandoImport.unmatchedStations.map((station, index) => {
+                      const correction = stationCorrections[station] ?? { city: "", uf: "" };
+                      const cityId = `station-city-${index}`;
+                      const ufId = `station-uf-${index}`;
+                      return h("fieldset", { className: "station-correction-row", key: station },
+                        h("legend", null, station),
+                        h("div", { className: "station-correction-fields" },
+                          h("div", { className: "station-correction-field" },
+                            h("label", { htmlFor: cityId }, "Cidade"),
+                            h("input", {
+                              id: cityId,
+                              type: "text",
+                              value: correction.city,
+                              "aria-required": "true",
+                              autoComplete: "address-level2",
+                              onChange: (event) => setStationCorrections((current) => ({
+                                ...current,
+                                [station]: { ...current[station], city: event.target.value },
+                              })),
+                            })),
+                          h("div", { className: "station-correction-field" },
+                            h("label", { htmlFor: ufId }, "UF"),
+                            h("select", {
+                              id: ufId,
+                              value: correction.uf,
+                              "aria-required": "true",
+                              onChange: (event) => setStationCorrections((current) => ({
+                                ...current,
+                                [station]: { ...current[station], uf: event.target.value },
+                              })),
+                            },
+                              h("option", { value: "" }, "Selecione"),
+                              BRAZILIAN_UFS.map((uf) => h("option", { key: uf, value: uf }, uf))))));
+                    })),
+                  stationCorrectionError
+                    ? h("p", { className: "station-correction-error", role: "alert" }, stationCorrectionError)
+                    : null,
+                  h("div", { className: "station-correction-actions" },
+                    h("button", {
+                      className: "button",
+                      type: "button",
+                      onClick: cancelAssinandoCorrections,
+                    }, "Cancelar importação"),
+                    h("button", {
+                      className: "button station-correction-submit",
+                      type: "submit",
+                    }, "Salvar conciliações e importar")))))
+          : null,
         h("footer", { className: "page-footer" },
           h("span", null, "FROTA / GESTÃO"),
           h("span", null, "Dados processados localmente no navegador")))));
