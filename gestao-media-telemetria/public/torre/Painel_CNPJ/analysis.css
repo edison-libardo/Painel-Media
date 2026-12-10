@@ -475,7 +475,7 @@ h1 {
 
 .filter-row {
   display: flex;
-  align-items: end;
+  align-items: flex-start;
   gap: 12px;
   margin: 19px 0 12px;
 }
