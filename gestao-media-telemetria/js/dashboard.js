@@ -112,7 +112,7 @@ import { removeHistorySampleRows } from "./services/history-row-deletion.js";
           ? "Edite as células da tabela e salve as alterações no arquivo histórico. A base operacional não será alterada."
           : "Modo somente leitura. Os dados atuais do painel não foram alterados.";
         const link = document.createElement("a");
-        link.href = "/historico";
+        link.href = "historico.html";
         link.className = "mt-2 inline-flex text-sm font-semibold underline";
         link.addEventListener("click", () => {
           sessionStorage.removeItem(ACTIVE_HISTORY_ID_KEY);

@@ -1,10 +1,14 @@
+const appBasePath = window.location.pathname.slice(
+  0,
+  window.location.pathname.indexOf("/torre/"),
+);
 const routes = {
-  "/torre/Painel_CNPJ/index.html": "/torre-cnpj.html",
-  "/torre/Painel_CNPJ/page2.html": "/torre-cnpj-volume.html",
+  [`${appBasePath}/torre/Painel_CNPJ/index.html`]: `${appBasePath}/torre-cnpj.html`,
+  [`${appBasePath}/torre/Painel_CNPJ/page2.html`]: `${appBasePath}/torre-cnpj-volume.html`,
 };
 
 if (window.top === window.self && window.location.protocol !== "file:") {
-  window.location.replace(routes[window.location.pathname] || "/");
+  window.location.replace(routes[window.location.pathname] || `${appBasePath}/`);
 }
 
 if (window.top !== window.self && "ResizeObserver" in window) {

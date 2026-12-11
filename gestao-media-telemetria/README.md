@@ -100,6 +100,12 @@ npm run dev
 
 Para validar a publicação de produção, execute `npm run build`. O comando gera o HTML único do Painel Romano em sua pasta de build e o copia para `public/torre/Painel_Romano/` antes de gerar o painel principal em `dist/`; o Vite publica então as aplicações da Torre em `dist/torre/`. Os arquivos do CNPJ são publicados diretamente de `public/torre/Painel_CNPJ/`. O `npm install` executado na raiz instala as dependências necessárias para ambos os painéis, sem depender de `node_modules` pré-existentes nas pastas copiadas nem de builds prévios. O Netlify usa esse build por meio de `netlify.toml`. Tailwind CSS e os gráficos são compilados localmente. Fontes, PDF.js e a biblioteca de leitura Excel continuam sendo carregados sob demanda ou de CDNs. Os arquivos importados permanecem no navegador utilizado.
 
+## GitHub Pages (prévia estática)
+
+O workflow de GitHub Actions publica uma prévia estática em `https://edison-libardo.github.io/Painel-Media/` quando há push para `main` ou ao executá-lo manualmente em **Actions**. Para habilitar a publicação, abra **Settings → Pages** no repositório e selecione **GitHub Actions** em **Build and deployment → Source**. O workflow instala as dependências com Node.js 20, compila a aplicação desta pasta com o caminho-base `/Painel-Media/` e publica `dist/`. Para autenticar na prévia, adicione `edison-libardo.github.io` aos domínios autorizados em **Firebase Authentication → Settings → Authorized domains**.
+
+GitHub Pages serve apenas arquivos estáticos e não executa funções Netlify; portanto, recursos que dependam dessas funções não estarão disponíveis nessa prévia. O Netlify continua sendo o ambiente de produção e mantém as interações do backend. A configuração padrão do Netlify não é alterada.
+
 As páginas Torre são `torre-cnpj.html`, `torre-cnpj-volume.html` e `torre-romano.html`. As telas CNPJ e o Gerador de Mensagem são apresentados sem moldura de iframe, com altura ajustada automaticamente; o Gerador mantém seu fundo romano original. Os estilos e o estado local das aplicações permanecem isolados do layout Libardo. O bootstrap exige usuário autenticado antes de carregar cada iframe; o acesso direto às páginas publicadas redireciona ao wrapper correspondente. As telas Torre não inicializam os dados compartilhados do painel Consumo e telemetria.
 
 ## Importação
