@@ -99,11 +99,14 @@ Use o formulário lateral para lançar valores manualmente no CNPJ selecionado. 
 - `27.736.323/0005-28`
 - `27.736.323/0004-47`
 - `27.736.323/0003-66`
+- `27.736.323/0006-09`
 
 Campos brasileiros são aceitos:
 
 - Litros: `1.250,500`
 - Valor: `8.450,00`
+
+O campo de litros também aceita o ponto como separador decimal, por exemplo `1250.500`. O valor é convertido para o formato brasileiro sem multiplicar a litragem por mil.
 
 Exemplo:
 

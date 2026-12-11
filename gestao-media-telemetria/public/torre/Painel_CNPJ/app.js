@@ -7,6 +7,7 @@
     "27.736.323/0005-28",
     "27.736.323/0004-47",
     "27.736.323/0003-66",
+    "27.736.323/0006-09",
   ]);
   const INTERNAL_CNPJ_SET = new Set(INTERNAL_CNPJS);
   const STORAGE_KEY = "painel-cnpj:summary:v1";
@@ -93,8 +94,30 @@
     return Number(normalized);
   }
 
-  function formatThousandsInput(input, maxDecimals) {
-    const cursor = input.selectionStart ?? input.value.length;
+  function formatThousandsInput(input, maxDecimals, inputEvent) {
+    let cursor = input.selectionStart ?? input.value.length;
+    const hasDecimalComma =
+      input.value.slice(0, cursor - 1).includes(",") ||
+      input.value.slice(cursor).includes(",");
+    if (inputEvent?.inputType === "insertText" &&
+        inputEvent.data === "." &&
+        !hasDecimalComma) {
+      const integerPart = input.value.slice(0, cursor - 1).replace(/\D/g, "");
+      if (integerPart.length > 3) {
+        const fractionPart = input.value.slice(cursor).replace(/\D/g, "").slice(0, maxDecimals);
+        input.value = `${integerPart},${fractionPart}`;
+        input.setSelectionRange(integerPart.length + 1, integerPart.length + 1);
+      }
+    } else if (inputEvent?.inputType === "insertFromPaste" && !input.value.includes(",")) {
+      const decimalDotNumber = /^(\d+)\.(\d{1,3})$/.exec(input.value.trim());
+      if (decimalDotNumber &&
+          (decimalDotNumber[1].length > 3 || decimalDotNumber[2].length !== 3)) {
+        input.value = `${decimalDotNumber[1]},${decimalDotNumber[2]}`;
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+
+    cursor = input.selectionStart ?? input.value.length;
     const significantCharsBeforeCursor = input.value
       .slice(0, cursor)
       .replace(/[^\d,]/g, "").length;
@@ -646,8 +669,8 @@
   });
   elements.resetButton.addEventListener("click", resetPanel);
   elements.internalForm.addEventListener("submit", handleManualEntry);
-  elements.internalLiters.addEventListener("input", () => {
-    formatThousandsInput(elements.internalLiters, 3);
+  elements.internalLiters.addEventListener("input", (event) => {
+    formatThousandsInput(elements.internalLiters, 3, event);
   });
   elements.internalValue.addEventListener("input", () => {
     formatCurrencyInput(elements.internalValue);
