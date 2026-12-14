@@ -11,9 +11,13 @@ import {
   updateFleetVehicle,
 } from "./services/fleet-availability-store.js";
 import {
-  enqueueSerialWrite,
-  mergeWriteChanges,
+  enqueueSerialWriteWithRetries,
+  takeQueuedWriteChanges,
 } from "./services/serial-write-queue.js";
+import {
+  createDebouncer,
+  FLEET_SAVE_DEBOUNCE_MS,
+} from "./services/fleet-save-debounce.js";
 
 const elements = {
   status: document.querySelector("#fleet-status"),
@@ -32,11 +36,12 @@ const canEdit = document.body.dataset.userRole === "adm";
 const rowsById = new Map();
 const confirmedRowsById = new Map();
 const pendingSaves = new Map();
-const saveTimers = new Map();
 const queuedChanges = new Map();
+const retryChanges = new Map();
 const writeQueues = new Map();
 const revisions = new Map();
 const deletingIds = new Set();
+const saveDebouncer = createDebouncer(window);
 let sequence = 0;
 let writeErrorMessage = "";
 let addInProgress = false;
@@ -45,6 +50,20 @@ let hasLoadedFleet = false;
 const setStatus = (message, isError = false) => {
   elements.status.textContent = message;
   elements.status.dataset.state = isError ? "error" : "ready";
+};
+
+const updateSyncStatus = () => {
+  if (writeErrorMessage) {
+    setStatus(writeErrorMessage, true);
+  } else if (!navigator.onLine) {
+    setStatus("Sem conexão com a internet. Alterações podem não ser gravadas.", true);
+  } else if (writeQueues.size) {
+    setStatus("Sincronizando alterações da frota…");
+  } else if (pendingSaves.size) {
+    setStatus("Alterações pendentes — sincronização em até 10 segundos.");
+  } else {
+    setStatus("Conectado · dados sincronizados ao vivo.");
+  }
 };
 
 const displayPercent = (value) => `${value.toLocaleString("pt-BR", {
@@ -60,7 +79,7 @@ const updateAddAvailability = () => {
 };
 
 const renderSummary = () => {
-  const records = [...rowsById.values()];
+  const records = [...confirmedRowsById.values()];
   const summary = calculateFleetSummary(records);
   elements.availableCount.textContent = summary.availableCount;
   elements.availablePercent.textContent = `${displayPercent(summary.availablePercent)} da frota`;
@@ -102,11 +121,22 @@ const createField = (row, field, label, type = "text") => {
     rowsById.set(row.id, row);
     pendingSaves.set(row.id, row);
     revisions.set(row.id, (revisions.get(row.id) || 0) + 1);
+    writeErrorMessage = "";
     queueSave(row, field);
     updateDuplicateWarnings();
-    renderSummary();
+    updateSyncStatus();
   });
   return input;
+};
+
+const recordFieldChange = (row, changes) => {
+  Object.assign(row, changes);
+  rowsById.set(row.id, row);
+  pendingSaves.set(row.id, row);
+  revisions.set(row.id, (revisions.get(row.id) || 0) + 1);
+  writeErrorMessage = "";
+  Object.keys(changes).forEach((field) => queueSave(row, field));
+  updateSyncStatus();
 };
 
 const updateDuplicateWarnings = () => {
@@ -159,12 +189,45 @@ const renderRows = () => {
       rowsById.set(row.id, row);
       pendingSaves.set(row.id, row);
       revisions.set(row.id, (revisions.get(row.id) || 0) + 1);
+      writeErrorMessage = "";
       queueSave(row, "reason");
-      renderSummary();
+      updateSyncStatus();
     });
     reasonCell.append(select);
+    const occurrenceCell = document.createElement("td");
+    occurrenceCell.append(createField(
+      row,
+      "occurrenceStartDate",
+      "Início de Ocorrência",
+      "date",
+    ));
     const dateCell = document.createElement("td");
-    dateCell.append(createField(row, "releaseDate", "Previsão de liberação", "date"));
+    const releaseDate = createField(row, "releaseDate", "Previsão de liberação", "date");
+    releaseDate.disabled = !canEdit || row.noReleaseDate;
+    const forecastControls = document.createElement("div");
+    forecastControls.className = "fleet-forecast-controls";
+    forecastControls.append(releaseDate);
+    const noReleaseLabel = document.createElement("label");
+    noReleaseLabel.className = "fleet-no-release";
+    const noReleaseCheckbox = document.createElement("input");
+    noReleaseCheckbox.type = "checkbox";
+    noReleaseCheckbox.checked = row.noReleaseDate;
+    noReleaseCheckbox.disabled = !canEdit;
+    noReleaseCheckbox.setAttribute("aria-label", `Sem Previsão do veículo ${sequence}`);
+    noReleaseCheckbox.addEventListener("change", () => {
+      const noReleaseDate = noReleaseCheckbox.checked;
+      if (noReleaseDate) releaseDate.value = "";
+      releaseDate.disabled = !canEdit || noReleaseDate;
+      recordFieldChange(row, {
+        noReleaseDate,
+        ...(noReleaseDate ? { releaseDate: "" } : {}),
+      });
+    });
+    const noReleaseText = document.createElement("span");
+    noReleaseText.textContent = "Sem Previsão";
+    noReleaseLabel.append(noReleaseCheckbox, noReleaseText);
+    forecastControls.append(noReleaseLabel);
+    dateCell.append(forecastControls);
     const actionCell = document.createElement("td");
     if (canEdit) {
       const remove = document.createElement("button");
@@ -175,7 +238,7 @@ const renderRows = () => {
       remove.addEventListener("click", () => deleteRow(row.id));
       actionCell.append(remove);
     }
-    tr.append(plateCell, driverCell, reasonCell, dateCell, actionCell);
+    tr.append(plateCell, driverCell, reasonCell, occurrenceCell, dateCell, actionCell);
     elements.rows.append(tr);
   });
   elements.empty.hidden = rowsById.size > 0;
@@ -183,50 +246,70 @@ const renderRows = () => {
   updateDuplicateWarnings();
 };
 
+const scheduleQueuedSave = (id) => {
+  saveDebouncer.schedule(id, () => {
+    const payload = takeQueuedWriteChanges(queuedChanges, id);
+    const revision = revisions.get(id);
+    if (!Object.keys(payload).length && !retryChanges.has(id)) return;
+
+    setStatus("Sincronizando alterações da frota…");
+    const operation = enqueueSerialWriteWithRetries(
+      writeQueues,
+      id,
+      payload,
+      retryChanges,
+      async (writePayload) => {
+        try {
+          await updateFleetVehicle(id, writePayload);
+          if (revisions.get(id) === revision) pendingSaves.delete(id);
+          writeErrorMessage = "";
+          setStatus("Alterações salvas e sincronizadas.");
+        } catch (error) {
+          writeErrorMessage = `Erro ao gravar veículo: ${error.message || "falha desconhecida"}`;
+          setStatus(writeErrorMessage, true);
+          throw error;
+        }
+      },
+    );
+    operation.catch(() => {});
+    updateSyncStatus();
+    const updateStatusAndRetry = () => {
+      updateSyncStatus();
+      if (
+        retryChanges.has(id)
+        && !deletingIds.has(id)
+        && !saveDebouncer.has(id)
+        && !writeQueues.has(id)
+      ) {
+        scheduleQueuedSave(id);
+      }
+    };
+    operation.then(updateStatusAndRetry, updateStatusAndRetry);
+  }, FLEET_SAVE_DEBOUNCE_MS);
+};
+
 const queueSave = (row, field) => {
   const changes = queuedChanges.get(row.id) || {};
   changes[field] = row[field];
   queuedChanges.set(row.id, changes);
-  window.clearTimeout(saveTimers.get(row.id));
-  saveTimers.set(row.id, window.setTimeout(async () => {
-    const operation = enqueueSerialWrite(writeQueues, row.id, async () => {
-      const revision = revisions.get(row.id);
-      const payload = { ...queuedChanges.get(row.id) };
-      queuedChanges.delete(row.id);
-      if (!Object.keys(payload).length) return;
-      try {
-        await updateFleetVehicle(row.id, payload);
-        if (revisions.get(row.id) === revision) pendingSaves.delete(row.id);
-        writeErrorMessage = "";
-        setStatus("Alterações salvas e sincronizadas.");
-      } catch (error) {
-        queuedChanges.set(row.id, mergeWriteChanges(
-          payload,
-          queuedChanges.get(row.id),
-        ));
-        writeErrorMessage = `Erro ao gravar veículo: ${error.message || "falha desconhecida"}`;
-        setStatus(writeErrorMessage, true);
-        throw error;
-      }
-    });
-    operation.catch(() => {});
-  }, 350));
+  scheduleQueuedSave(row.id);
 };
 
 const deleteRow = async (id) => {
   if (deletingIds.has(id)) return;
   deletingIds.add(id);
-  window.clearTimeout(saveTimers.get(id));
-  saveTimers.delete(id);
+  saveDebouncer.cancel(id);
   rowsById.delete(id);
   renderRows();
-  renderSummary();
   try {
     await writeQueues.get(id)?.catch(() => {});
     queuedChanges.delete(id);
+    retryChanges.delete(id);
     pendingSaves.delete(id);
     revisions.delete(id);
     await removeFleetVehicle(id);
+    confirmedRowsById.delete(id);
+    renderSummary();
     writeErrorMessage = "";
     setStatus("Veículo removido.");
   } catch (error) {
@@ -264,11 +347,17 @@ elements.add.addEventListener("click", async () => {
   addInProgress = true;
   updateAddAvailability();
   try {
-    const record = { plate: "", driver: "", reason: "", releaseDate: "" };
+    const record = {
+      plate: "",
+      driver: "",
+      reason: "",
+      releaseDate: "",
+      occurrenceStartDate: "",
+      noReleaseDate: false,
+    };
     const id = await createFleetVehicle(record);
     rowsById.set(id, { id, ...record });
     renderRows();
-    renderSummary();
     writeErrorMessage = "";
     setStatus("Linha adicionada.");
   } catch (error) {
@@ -325,14 +414,13 @@ subscribeToFleetAvailability((records) => {
   if (writeErrorMessage) {
     setStatus(writeErrorMessage, true);
   } else {
-    setStatus(navigator.onLine ? "Conectado · dados sincronizados ao vivo." : "Sem conexão com a internet.", !navigator.onLine);
+    updateSyncStatus();
   }
 }, (error) => {
   setStatus(`Erro de conexão com a frota: ${error.message || "não foi possível ler os dados"}`, true);
 });
 
 window.addEventListener("online", () => {
-  if (writeErrorMessage) setStatus(writeErrorMessage, true);
-  else setStatus("Conexão restabelecida; aguardando sincronização.");
+  updateSyncStatus();
 });
 window.addEventListener("offline", () => setStatus("Sem conexão com a internet. Alterações podem não ser gravadas.", true));

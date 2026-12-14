@@ -9,6 +9,7 @@ import { db } from "./firebase-client.js";
 import {
   addFleetRecord,
   removeFleetRecord,
+  normalizeFleetRecord,
   updateFleetRecord,
   FLEET_TOTAL,
   validateFleetRecord,
@@ -34,12 +35,13 @@ const readVehicles = (snapshot) => {
 
   const ids = new Set();
   return state.vehicles.map((record) => {
-    validateFleetRecord(record);
-    if (ids.has(record.id)) {
+    const normalizedRecord = normalizeFleetRecord(record);
+    validateFleetRecord(normalizedRecord);
+    if (ids.has(normalizedRecord.id)) {
       throw new Error("O estado da frota contém identificadores duplicados.");
     }
-    ids.add(record.id);
-    return { ...record };
+    ids.add(normalizedRecord.id);
+    return normalizedRecord;
   });
 };
 
@@ -76,6 +78,12 @@ export const createFleetVehicle = async (record) => {
     driver: record.driver || "",
     reason: record.reason || "",
     releaseDate: record.releaseDate || "",
+    occurrenceStartDate: Object.hasOwn(record, "occurrenceStartDate")
+      ? record.occurrenceStartDate
+      : "",
+    noReleaseDate: Object.hasOwn(record, "noReleaseDate")
+      ? record.noReleaseDate
+      : false,
   });
   await commitFleetMutation((vehicles) => {
     return addFleetRecord(vehicles, vehicle);

@@ -5,6 +5,8 @@ import {
   canAddFleetRecord,
   calculateFleetSummary,
   FLEET_TOTAL,
+  isUnavailable,
+  normalizeFleetRecord,
   reconcileFleetRowAfterDeleteFailure,
   removeFleetRecord,
   updateFleetRecord,
@@ -12,8 +14,48 @@ import {
 } from "../js/services/fleet-availability-model.js";
 import {
   enqueueSerialWrite,
+  enqueueSerialWriteWithRetries,
   mergeWriteChanges,
+  takeQueuedWriteChanges,
 } from "../js/services/serial-write-queue.js";
+import {
+  createDebouncer,
+  FLEET_SAVE_DEBOUNCE_MS,
+} from "../js/services/fleet-save-debounce.js";
+
+class FakeScheduler {
+  constructor() {
+    this.now = 0;
+    this.nextId = 0;
+    this.timers = new Map();
+  }
+
+  setTimeout(callback, delay) {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.timers.set(id, { callback, dueAt: this.now + delay });
+    return id;
+  }
+
+  clearTimeout(id) {
+    this.timers.delete(id);
+  }
+
+  advanceBy(duration) {
+    const target = this.now + duration;
+    while (true) {
+      const next = [...this.timers.entries()]
+        .filter(([, timer]) => timer.dueAt <= target)
+        .sort((left, right) => left[1].dueAt - right[1].dueAt)[0];
+      if (!next) break;
+      const [id, timer] = next;
+      this.timers.delete(id);
+      this.now = timer.dueAt;
+      timer.callback();
+    }
+    this.now = target;
+  }
+}
 
 test("vazio não conta; qualquer campo preenchido torna veículo indisponível", () => {
   const summary = calculateFleetSummary([
@@ -98,11 +140,72 @@ test("registros da frota preservam validação de campos", () => {
     driver: "Motorista",
     reason: "Manutenção Preventiva",
     releaseDate: "2026-12-20",
+    occurrenceStartDate: "2026-12-12",
+    noReleaseDate: false,
   };
   assert.equal(validateFleetRecord(vehicle), vehicle);
   assert.throws(() => validateFleetRecord({ ...vehicle, reason: "Outro" }), /Motivo/);
   assert.throws(() => validateFleetRecord({ ...vehicle, plate: "A".repeat(21) }), /placa/);
   assert.throws(() => validateFleetRecord({ ...vehicle, extra: true }), /campos ausentes/);
+  assert.throws(() => validateFleetRecord({ ...vehicle, occurrenceStartDate: "2026-02-29" }), /início de ocorrência/i);
+  assert.throws(() => validateFleetRecord({ ...vehicle, releaseDate: "2026-13-01" }), /previsão de liberação/);
+  assert.throws(() => validateFleetRecord({ ...vehicle, noReleaseDate: "true" }), /Sem Previsão/);
+  assert.throws(() => validateFleetRecord({ ...vehicle, noReleaseDate: true }), /deve ficar vazia/);
+});
+
+test("normaliza registros legados e valida os novos campos sem perder dados", () => {
+  const legacyRecord = {
+    id: "legacy-vehicle",
+    plate: "ABC1234",
+    driver: "Motorista",
+    reason: "Manutenção Corretiva",
+    releaseDate: "2026-12-20",
+  };
+  const normalized = normalizeFleetRecord(legacyRecord);
+  assert.deepEqual(normalized, {
+    ...legacyRecord,
+    occurrenceStartDate: "",
+    noReleaseDate: false,
+  });
+  assert.equal(validateFleetRecord(normalized), normalized);
+
+  const noForecast = normalizeFleetRecord({
+    ...legacyRecord,
+    releaseDate: "",
+    occurrenceStartDate: "2024-02-29",
+    noReleaseDate: true,
+  });
+  assert.deepEqual(noForecast, {
+    ...legacyRecord,
+    releaseDate: "",
+    occurrenceStartDate: "2024-02-29",
+    noReleaseDate: true,
+  });
+  assert.equal(validateFleetRecord(noForecast), noForecast);
+  assert.throws(() => validateFleetRecord(normalizeFleetRecord({
+    ...legacyRecord,
+    noReleaseDate: null,
+  })), /Sem Previsão/);
+  assert.throws(() => normalizeFleetRecord({ ...legacyRecord, extra: true }), /campos ausentes/);
+});
+
+test("marcador Sem Previsão conta a ocorrência como indisponível", () => {
+  assert.equal(isUnavailable({
+    plate: "",
+    driver: "",
+    reason: "",
+    releaseDate: "",
+    occurrenceStartDate: "",
+    noReleaseDate: true,
+  }), true);
+  assert.equal(isUnavailable({
+    plate: "",
+    driver: "",
+    reason: "",
+    releaseDate: "",
+    occurrenceStartDate: "",
+    noReleaseDate: false,
+  }), false);
 });
 
 test("operações de estado preservam campos não alterados e respeitam o limite", () => {
@@ -112,6 +215,8 @@ test("operações de estado preservam campos não alterados e respeitam o limite
     driver: "",
     reason: "",
     releaseDate: "",
+    occurrenceStartDate: "",
+    noReleaseDate: false,
   };
   let records = addFleetRecord([], initial);
   records = updateFleetRecord(records, initial.id, { plate: "ABC1234" });
@@ -168,6 +273,111 @@ test("fila serial aguarda transação antiga e aplica por último o payload rece
   assert.equal(queues.has("vehicle-1"), false);
 });
 
+test("debounce de linha aguarda 10000ms desde a última alteração e reinicia o timer", () => {
+  const scheduler = new FakeScheduler();
+  const debouncer = createDebouncer(scheduler);
+  let saves = 0;
+
+  assert.equal(FLEET_SAVE_DEBOUNCE_MS, 10_000);
+  debouncer.schedule("vehicle-1", () => { saves += 1; });
+  scheduler.advanceBy(6_000);
+  debouncer.schedule("vehicle-1", () => { saves += 1; });
+  scheduler.advanceBy(9_999);
+  assert.equal(saves, 0);
+  scheduler.advanceBy(1);
+  assert.equal(saves, 1);
+
+  debouncer.schedule("vehicle-1", () => { saves += 1; });
+  debouncer.cancel("vehicle-1");
+  scheduler.advanceBy(FLEET_SAVE_DEBOUNCE_MS);
+  assert.equal(saves, 1);
+});
+
+test("lote serial captura mudanças maduras e combina retries sem antecipar o próximo debounce", async () => {
+  const scheduler = new FakeScheduler();
+  const debouncer = createDebouncer(scheduler);
+  const queues = new Map();
+  const queuedChanges = new Map();
+  const retryChanges = new Map();
+  const queuedOperations = [];
+  const persistedPayloads = [];
+  const id = "vehicle-serial-retry";
+  let releaseFirstWrite;
+  let notifyFirstWriteStarted;
+  const firstWriteStarted = new Promise((resolve) => {
+    notifyFirstWriteStarted = resolve;
+  });
+  const firstWriteGate = new Promise((resolve) => {
+    releaseFirstWrite = resolve;
+  });
+
+  const scheduleWrite = () => debouncer.schedule(id, () => {
+    const payload = takeQueuedWriteChanges(queuedChanges, id);
+    const operation = enqueueSerialWriteWithRetries(
+      queues,
+      id,
+      payload,
+      retryChanges,
+      async (writePayload) => {
+        persistedPayloads.push({ ...writePayload });
+        if (persistedPayloads.length === 1) {
+          notifyFirstWriteStarted();
+          await firstWriteGate;
+          throw new Error("Falha na primeira gravação");
+        }
+      },
+    );
+    operation.catch(() => {});
+    queuedOperations.push(operation);
+  }, FLEET_SAVE_DEBOUNCE_MS);
+
+  queuedChanges.set(id, {
+    plate: "PLACA-ANTIGA",
+    occurrenceStartDate: "2026-12-01",
+  });
+  scheduleWrite();
+  scheduler.advanceBy(FLEET_SAVE_DEBOUNCE_MS);
+  await firstWriteStarted;
+
+  queuedChanges.set(id, {
+    plate: "PLACA-NOVA",
+    driver: "Motorista",
+  });
+  scheduleWrite();
+  scheduler.advanceBy(FLEET_SAVE_DEBOUNCE_MS - 1);
+  assert.deepEqual(persistedPayloads, [{
+    plate: "PLACA-ANTIGA",
+    occurrenceStartDate: "2026-12-01",
+  }]);
+  assert.deepEqual(queuedChanges.get(id), {
+    plate: "PLACA-NOVA",
+    driver: "Motorista",
+  });
+  scheduler.advanceBy(1);
+
+  assert.deepEqual(persistedPayloads, [{
+    plate: "PLACA-ANTIGA",
+    occurrenceStartDate: "2026-12-01",
+  }]);
+  assert.equal(queuedChanges.has(id), false);
+
+  releaseFirstWrite();
+  await assert.rejects(queuedOperations[0], /Falha na primeira gravação/);
+  await queuedOperations[1];
+  assert.deepEqual(persistedPayloads, [
+    {
+      plate: "PLACA-ANTIGA",
+      occurrenceStartDate: "2026-12-01",
+    },
+    {
+      plate: "PLACA-NOVA",
+      occurrenceStartDate: "2026-12-01",
+      driver: "Motorista",
+    },
+  ]);
+  assert.equal(retryChanges.has(id), false);
+});
+
 test("falha reencaminha alterações antigas sem sobrepor as mais recentes", async () => {
   const queues = new Map();
   let queued = { driver: "anterior" };
@@ -210,20 +420,19 @@ test("falha reencaminha alterações antigas sem sobrepor as mais recentes", asy
 });
 
 test("erro de item ausente descarta snapshot local obsoleto após remoção concorrente", () => {
+  const confirmedRecord = {
+    id: "vehicle-3",
+    plate: "ABC1234",
+    driver: "",
+    reason: "Sinistrado",
+    releaseDate: "",
+  };
   const localRows = new Map([["vehicle-3", {
-    id: "vehicle-3",
-    plate: "ANTIGA",
-    driver: "",
-    reason: "",
-    releaseDate: "",
+    ...confirmedRecord,
+    plate: "ALTERADA LOCALMENTE",
   }]]);
-  const snapshots = new Map([["vehicle-3", {
-    id: "vehicle-3",
-    plate: "ANTIGA",
-    driver: "",
-    reason: "",
-    releaseDate: "",
-  }]]);
+  const snapshots = new Map([["vehicle-3", confirmedRecord]]);
+  assert.equal(calculateFleetSummary([...snapshots.values()]).unavailableCount, 1);
   const alreadyRemoved = reconcileFleetRowAfterDeleteFailure(
     localRows,
     snapshots,
@@ -233,6 +442,9 @@ test("erro de item ausente descarta snapshot local obsoleto após remoção conc
   assert.equal(alreadyRemoved, true);
   assert.equal(localRows.has("vehicle-3"), false);
   assert.equal(snapshots.has("vehicle-3"), false);
+  const summaryAfterDelete = calculateFleetSummary([...snapshots.values()]);
+  assert.equal(summaryAfterDelete.unavailableCount, 0);
+  assert.equal(summaryAfterDelete.availableCount, FLEET_TOTAL);
 });
 
 test("outro erro de remoção restaura a versão atual confirmada no snapshot", () => {

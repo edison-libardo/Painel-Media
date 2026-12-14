@@ -10,9 +10,41 @@ export const FLEET_REASONS = [
   "Sinistrado",
 ];
 
-const fields = ["plate", "driver", "reason", "releaseDate"];
-const recordFields = ["id", ...fields];
+const fields = ["plate", "driver", "reason", "releaseDate", "occurrenceStartDate"];
+const recordFields = ["id", ...fields, "noReleaseDate"];
+const legacyRecordFields = ["id", "plate", "driver", "reason", "releaseDate"];
 const releaseDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+const isValidISODate = (value) => {
+  if (!releaseDatePattern.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const isLeapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysPerMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysPerMonth[month - 1];
+};
+
+export const normalizeFleetRecord = (record) => {
+  if (!record || typeof record !== "object" || Array.isArray(record)) {
+    throw new Error("Registro da frota inválido.");
+  }
+  const keys = Object.keys(record);
+  const hasOnlyKnownFields = keys.every((field) => recordFields.includes(field));
+  const hasRequiredLegacyFields = legacyRecordFields.every((field) =>
+    Object.hasOwn(record, field));
+  if (!hasOnlyKnownFields || !hasRequiredLegacyFields) {
+    throw new Error("Registro da frota contém campos ausentes ou não permitidos.");
+  }
+  return {
+    ...record,
+    occurrenceStartDate: Object.hasOwn(record, "occurrenceStartDate")
+      ? record.occurrenceStartDate
+      : "",
+    noReleaseDate: Object.hasOwn(record, "noReleaseDate")
+      ? record.noReleaseDate
+      : false,
+  };
+};
 
 export class FleetVehicleNotFoundError extends Error {
   constructor() {
@@ -52,9 +84,22 @@ export const validateFleetRecord = (record) => {
   if (
     typeof record.releaseDate !== "string"
     || record.releaseDate.length > 10
-    || (record.releaseDate !== "" && !releaseDatePattern.test(record.releaseDate))
+    || (record.releaseDate !== "" && !isValidISODate(record.releaseDate))
   ) {
     throw new Error("A previsão de liberação deve estar no formato AAAA-MM-DD.");
+  }
+  if (
+    typeof record.occurrenceStartDate !== "string"
+    || record.occurrenceStartDate.length > 10
+    || (record.occurrenceStartDate !== "" && !isValidISODate(record.occurrenceStartDate))
+  ) {
+    throw new Error("O início de ocorrência deve estar no formato AAAA-MM-DD.");
+  }
+  if (typeof record.noReleaseDate !== "boolean") {
+    throw new Error("O marcador Sem Previsão deve ser verdadeiro ou falso.");
+  }
+  if (record.noReleaseDate && record.releaseDate !== "") {
+    throw new Error("A previsão deve ficar vazia quando Sem Previsão estiver ativo.");
   }
   return record;
 };
@@ -96,7 +141,8 @@ export const reconcileFleetRowAfterDeleteFailure = (rows, confirmedRows, id, err
 };
 
 export const isUnavailable = (record = {}) =>
-  fields.some((field) => String(record[field] ?? "").trim() !== "");
+  record.noReleaseDate === true
+  || fields.some((field) => String(record[field] ?? "").trim() !== "");
 
 export const calculateFleetSummary = (records = []) => {
   const unavailable = records.filter(isUnavailable);

@@ -176,6 +176,26 @@
 .fleet-table select:focus { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .fleet-table input:disabled,
 .fleet-table select:disabled { opacity: .85; }
+.fleet-forecast-controls { display: grid; gap: 7px; }
+.fleet-no-release {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 7px;
+  color: var(--theme-text-secondary);
+  font-size: .75rem;
+  white-space: nowrap;
+}
+.fleet-table .fleet-no-release input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--color-accent);
+}
+.fleet-no-release input:disabled { cursor: not-allowed; }
 .fleet-duplicate-warning { display: block; min-height: 14px; padding-top: 2px; color: var(--color-error); font-size: .68rem; }
 .fleet-table tr.is-duplicate input { border-color: var(--color-error); }
 .fleet-empty { margin: 12px 0 0; color: var(--theme-text-secondary); font-size: .82rem; }
@@ -191,6 +211,6 @@
   .fleet-card strong { font-size: 1.65rem; }
   .fleet-list-heading { align-items: stretch; flex-direction: column; }
   .fleet-add-button { align-self: flex-start; }
-  .fleet-table { min-width: 760px; }
+  .fleet-table { min-width: 970px; }
   .fleet-popover { right: 6px; }
 }
