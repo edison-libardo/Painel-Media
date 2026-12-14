@@ -32,6 +32,12 @@
   ];
   const INTERNAL_STATION_NAME = "BOMBA INTERNA";
   const INTERNAL_STATION_KEY = normalize("BOMBA INTERNA - LIBARDO TRANSPORTES E DISTRIBUICAO");
+  const STATE_STATION_COLORS = ["#2878e8", "#15966b"];
+
+  function stateStationColor(index) {
+    if (index < STATE_STATION_COLORS.length) return STATE_STATION_COLORS[index];
+    return `hsl(${Math.round(((index - 2) * 137.508 + 281) % 360)} 65% 48%)`;
+  }
   const currency = new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
@@ -949,6 +955,7 @@
     const [region, setRegion] = useState("TODAS");
     const [includeUtilities, setIncludeUtilities] = useState(true);
     const [activeTab, setActiveTab] = useState("analysis");
+    const [activeStateStationKey, setActiveStateStationKey] = useState(null);
     const [stationLimit, setStationLimit] = useState("10");
     const [stationExpanded, setStationExpanded] = useState(true);
     const [regionalPricesExpanded, setRegionalPricesExpanded] = useState(true);
@@ -962,6 +969,33 @@
       return savedTheme === null ? initialUiState.darkMode === true : savedTheme === "dark";
     });
     const [menuOpen, setMenuOpen] = useState(initialUiState.menuOpen === true);
+
+    useEffect(() => {
+      if (!activeStateStationKey) return undefined;
+
+      function closeOnEscape(event) {
+        if (event.key === "Escape") setActiveStateStationKey(null);
+      }
+
+      function closeOnOutsideClick(event) {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (target.closest(".state-volume-segment, .state-station-popover")) return;
+        setActiveStateStationKey(null);
+      }
+
+      document.addEventListener("keydown", closeOnEscape);
+      document.addEventListener("pointerdown", closeOnOutsideClick);
+      return () => {
+        document.removeEventListener("keydown", closeOnEscape);
+        document.removeEventListener("pointerdown", closeOnOutsideClick);
+      };
+    }, [activeStateStationKey]);
+
+    function changeActiveTab(tab) {
+      setActiveStateStationKey(null);
+      setActiveTab(tab);
+    }
 
     function toggleSidebar() {
       if (window.matchMedia("(max-width: 760px)").matches) {
@@ -1134,38 +1168,63 @@
         internalStation?.quantity ?? 0,
       );
       const stateVolumes = new Map();
-      selectedEntries.forEach((entry) => {
-        if (!BRAZILIAN_UFS.includes(entry.uf)) return;
-        const state = stateVolumes.get(entry.uf) ?? {
-          uf: entry.uf,
+      const addStateVolume = (uf, stationKey, stationName, quantity, value, transactions = 1) => {
+        const state = stateVolumes.get(uf) ?? {
+          uf,
           quantity: 0,
           value: 0,
           transactions: 0,
+          stations: new Map(),
         };
-        state.quantity += entry.quantity;
-        state.value += entry.value;
-        state.transactions += 1;
-        stateVolumes.set(entry.uf, state);
+        const station = state.stations.get(stationKey) ?? {
+          key: stationKey,
+          station: stationName,
+          quantity: 0,
+          value: 0,
+        };
+        state.quantity += quantity;
+        state.value += value;
+        state.transactions += transactions;
+        station.quantity += quantity;
+        station.value += value;
+        state.stations.set(stationKey, station);
+        stateVolumes.set(uf, state);
+      };
+      const includedIds = new Set(selectedEntries.map((entry) => entry.id).filter(Boolean));
+      selectedEntries.forEach((entry) => {
+        if (!BRAZILIAN_UFS.includes(entry.uf)) return;
+        addStateVolume(
+          entry.uf,
+          `${entry.stationKey || normalize(entry.station)}|${entry.city}|${entry.uf}`,
+          entry.station,
+          entry.quantity,
+          entry.value,
+        );
       });
       if (cnpj === "TODOS") {
         internalTransactions.forEach((entry) => {
+          if (entry.id && includedIds.has(entry.id)) return;
+          if (entry.id) includedIds.add(entry.id);
           if (!BRAZILIAN_UFS.includes(entry.location.uf)) return;
-          const uf = entry.location.uf;
-          const state = stateVolumes.get(uf) ?? {
-            uf,
-            quantity: 0,
-            value: 0,
-            transactions: 0,
-          };
-          state.quantity += entry.quantity;
-          state.value += entry.value;
-          state.transactions += 1;
-          stateVolumes.set(uf, state);
+          addStateVolume(
+            entry.location.uf,
+            `${INTERNAL_STATION_KEY}|${entry.location.city}|${entry.location.uf}`,
+            INTERNAL_STATION_NAME,
+            entry.quantity,
+            entry.value,
+          );
         });
       }
       const stateVolumeRows = Array.from(stateVolumes.values())
         .map((state) => ({
-          ...state,
+          uf: state.uf,
+          quantity: state.quantity,
+          value: state.value,
+          transactions: state.transactions,
+          stations: Array.from(state.stations.values())
+            .sort((first, second) =>
+              second.quantity - first.quantity ||
+              first.station.localeCompare(second.station, "pt-BR")),
           weightedPrice: state.quantity > 0 ? state.value / state.quantity : 0,
         }))
         .sort((first, second) =>
@@ -1217,6 +1276,7 @@
       setTransactionFile(snapshot.files.transactions?.fileName ?? transactionFile);
       setAnalyticFile(snapshot.files.analytic?.fileName ?? analyticFile);
       setActiveTab("analysis");
+      setActiveStateStationKey(null);
       setCnpj("TODOS");
       setRegion("TODAS");
     }
@@ -1331,6 +1391,7 @@
         setAnalyticFile(kind === "analytic" ? file.name : snapshot.files.analytic?.fileName ?? analyticFile);
         setAssinandoFile(savedAssinando?.fileName ?? "");
         setAssinandoSummary(assinandoDataset?.summary ?? null);
+        setActiveStateStationKey(null);
         setCnpj("TODOS");
         setRegion("TODAS");
       } catch (error) {
@@ -1350,6 +1411,7 @@
       setAnalyticFile("");
       setAssinandoFile("");
       setAssinandoSummary(null);
+      setActiveStateStationKey(null);
       try {
         localStorage.removeItem(STORAGE_KEY);
         setErrors([]);
@@ -1497,19 +1559,19 @@
                 type: "button",
                 className: activeTab === "analysis" ? "is-active" : "",
                 "aria-pressed": String(activeTab === "analysis"),
-                onClick: () => setActiveTab("analysis"),
+                onClick: () => changeActiveTab("analysis"),
               }, "Visão geral"),
               h("button", {
                 type: "button",
                 className: activeTab === "states" ? "is-active" : "",
                 "aria-pressed": String(activeTab === "states"),
-                onClick: () => setActiveTab("states"),
+                onClick: () => changeActiveTab("states"),
               }, "Volume por estado"),
               h("button", {
                 type: "button",
                 className: activeTab === "detailed" ? "is-active" : "",
                 "aria-pressed": String(activeTab === "detailed"),
-                onClick: () => setActiveTab("detailed"),
+                onClick: () => changeActiveTab("detailed"),
               }, "Detalhado"))
           : null,
         ready && activeTab === "detailed"
@@ -1526,7 +1588,7 @@
                   h("input", {
                     type: "checkbox",
                     checked: includeUtilities,
-                    onChange: (event) => setIncludeUtilities(event.target.checked),
+                    onChange: (event) => { setActiveStateStationKey(null); setIncludeUtilities(event.target.checked); },
                     "aria-label": "Incluir placas do marcador utilitarios",
                   }),
                   h("span", null, "utilitarios"))),
@@ -1564,8 +1626,56 @@
                               h("td", { className: "volume-cell" },
                                 h("div", { className: "volume-summary" },
                                   h("span", null, `${liters.format(state.quantity)} L`)),
-                                h("span", { className: "volume-track" },
-                                  h("i", { style: { width: `${state.quantity / computed.stateVolumeRows[0].quantity * 100}%` } }))),
+                                h("div", {
+                                  className: "volume-track state-volume-track",
+                                  style: { width: `${state.quantity / computed.stateVolumeRows[0].quantity * 100}%` },
+                                  role: "group",
+                                  "aria-label": `Postos em ${state.uf}`,
+                                },
+                                  state.stations.map((station, stationIndex) => {
+                                    const selectionKey = `${state.uf}|${station.key}`;
+                                    const isExpanded = activeStateStationKey === selectionKey;
+                                    const popoverId = `state-station-${state.uf}-${stationIndex}`;
+                                    const valueShare = state.value > 0 ? station.value / state.value : 0;
+                                    return h("button", {
+                                      key: station.key,
+                                      type: "button",
+                                      className: "state-volume-segment",
+                                      style: {
+                                        flexBasis: `${station.quantity / state.quantity * 100}%`,
+                                        backgroundColor: stateStationColor(stationIndex),
+                                      },
+                                      "aria-label": `${station.station}: ${percentage.format(station.quantity / state.quantity)} do volume e ${percentage.format(valueShare)} do valor de ${state.uf}`,
+                                      "aria-expanded": String(isExpanded),
+                                      "aria-controls": isExpanded ? popoverId : undefined,
+                                      onClick: () => setActiveStateStationKey(
+                                        isExpanded ? null : selectionKey,
+                                      ),
+                                    });
+                                  })),
+                                activeStateStationKey?.startsWith(`${state.uf}|`)
+                                  ? (() => {
+                                      const station = state.stations.find(
+                                        ({ key }) => `${state.uf}|${key}` === activeStateStationKey,
+                                      );
+                                      if (!station) return null;
+                                      const stationIndex = state.stations.indexOf(station);
+                                      const valueShare = state.value > 0 ? station.value / state.value : 0;
+                                      return h("div", {
+                                        id: `state-station-${state.uf}-${stationIndex}`,
+                                        className: "state-station-popover",
+                                        role: "status",
+                                        "aria-live": "polite",
+                                      },
+                                        h("strong", null, station.station),
+                                        h("span", null,
+                                          `${percentage.format(station.quantity / state.quantity)} do volume · ${percentage.format(valueShare)} do valor`),
+                                        h("span", null,
+                                          `${liters.format(station.quantity)} L · ${currency.format(station.value)}`),
+                                        h("span", { className: "state-station-total" },
+                                          `Total ${state.uf}: ${liters.format(state.quantity)} L · ${currency.format(state.value)}`));
+                                    })()
+                                  : null),
                               h("td", null, percentage.format(state.quantity / computed.total.quantity)),
                               h("td", { className: "money-cell" }, currency.format(state.value)),
                               h("td", null, currency.format(state.weightedPrice))))
@@ -1582,7 +1692,7 @@
               h("section", { className: "filter-row", "aria-label": "Filtros do painel" },
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "fuel-filter" }, "Combustível"),
-                  h("select", { id: "fuel-filter", value: fuel, onChange: (event) => { setFuel(event.target.value); setRegion("TODAS"); } },
+                  h("select", { id: "fuel-filter", value: fuel, onChange: (event) => { setActiveStateStationKey(null); setFuel(event.target.value); setRegion("TODAS"); } },
                     h("option", { value: "diesel" }, "Diesel (todos os tipos)"),
                     h("option", { value: "arla" }, "Arla 32"))),
                 h("div", { className: "filter-control" },
@@ -1591,7 +1701,7 @@
                     id: "cnpj-filter",
                     value: cnpj,
                     disabled: computed.cnpjs.length === 0,
-                    onChange: (event) => { setCnpj(event.target.value); setRegion("TODAS"); },
+                    onChange: (event) => { setActiveStateStationKey(null); setCnpj(event.target.value); setRegion("TODAS"); },
                   },
                     h("option", { value: "TODOS" }, "Todas as filiais"),
                     computed.cnpjs.map((value) => h("option", { value, key: value }, value))),
@@ -1600,7 +1710,7 @@
                     : null),
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "region-filter" }, "UF / região"),
-                  h("select", { id: "region-filter", value: region, onChange: (event) => setRegion(event.target.value) },
+                  h("select", { id: "region-filter", value: region, onChange: (event) => { setActiveStateStationKey(null); setRegion(event.target.value); } },
                     h("option", { value: "TODAS" }, "Todas as UFs"),
                     computed.regions.map((uf) => h("option", { value: uf, key: uf }, uf)))),
                 h("div", { className: "filter-control marker-filter" },
@@ -1609,7 +1719,7 @@
                     h("input", {
                       type: "checkbox",
                       checked: includeUtilities,
-                      onChange: (event) => setIncludeUtilities(event.target.checked),
+                      onChange: (event) => { setActiveStateStationKey(null); setIncludeUtilities(event.target.checked); },
                       "aria-label": "Incluir placas do marcador utilitarios",
                     }),
                     h("span", null, "utilitarios"))),
