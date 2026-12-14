@@ -1638,6 +1638,7 @@
                                     const popoverId = `state-station-${state.uf}-${stationIndex}`;
                                     const valueShare = state.value > 0 ? station.value / state.value : 0;
                                     return h("button", {
+                                      id: `state-volume-segment-${state.uf}-${stationIndex}`,
                                       key: station.key,
                                       type: "button",
                                       className: "state-volume-segment",
@@ -1648,9 +1649,23 @@
                                       "aria-label": `${station.station}: ${percentage.format(station.quantity / state.quantity)} do volume e ${percentage.format(valueShare)} do valor de ${state.uf}`,
                                       "aria-expanded": String(isExpanded),
                                       "aria-controls": isExpanded ? popoverId : undefined,
+                                      "aria-keyshortcuts": "ArrowLeft ArrowRight",
                                       onClick: () => setActiveStateStationKey(
                                         isExpanded ? null : selectionKey,
                                       ),
+                                      onKeyDown: (event) => {
+                                        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                                        event.preventDefault();
+                                        const direction = event.key === "ArrowRight" ? 1 : -1;
+                                        const nextIndex = (
+                                          stationIndex + direction + state.stations.length
+                                        ) % state.stations.length;
+                                        const nextStation = state.stations[nextIndex];
+                                        setActiveStateStationKey(`${state.uf}|${nextStation.key}`);
+                                        document.getElementById(
+                                          `state-volume-segment-${state.uf}-${nextIndex}`,
+                                        )?.focus();
+                                      },
                                     });
                                   })),
                                 activeStateStationKey?.startsWith(`${state.uf}|`)
