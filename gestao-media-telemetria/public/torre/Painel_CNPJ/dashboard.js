@@ -984,10 +984,50 @@
         setActiveStateStationKey(null);
       }
 
+      function navigateOnArrow(event) {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target.closest("input, select, textarea, [contenteditable='true']")
+        ) return;
+
+        const targetSegment = target instanceof Element
+          ? target.closest(".state-volume-segment")
+          : null;
+        const isVolumeInteraction = targetSegment ||
+          (target instanceof Element && target.closest(".state-station-popover")) ||
+          document.activeElement === document.body;
+        if (!isVolumeInteraction) return;
+
+        const currentSegment = targetSegment ||
+          document.querySelector(".state-volume-segment[aria-expanded='true']");
+        const track = currentSegment?.closest(".state-volume-track");
+        if (!track) return;
+
+        const segments = Array.from(track.querySelectorAll(".state-volume-segment"));
+        const currentIndex = segments.indexOf(currentSegment);
+        if (currentIndex < 0 || segments.length === 0) return;
+
+        event.preventDefault();
+        const direction = event.key === "ArrowRight" ? 1 : -1;
+        const nextIndex = (currentIndex + direction + segments.length) % segments.length;
+        const nextSegment = segments[nextIndex];
+        nextSegment.focus();
+        if (
+          nextSegment !== currentSegment ||
+          currentSegment.getAttribute("aria-expanded") !== "true"
+        ) {
+          nextSegment.click();
+        }
+      }
+
       document.addEventListener("keydown", closeOnEscape);
+      document.addEventListener("keydown", navigateOnArrow);
       document.addEventListener("pointerdown", closeOnOutsideClick);
       return () => {
         document.removeEventListener("keydown", closeOnEscape);
+        document.removeEventListener("keydown", navigateOnArrow);
         document.removeEventListener("pointerdown", closeOnOutsideClick);
       };
     }, [activeStateStationKey]);
@@ -1650,21 +1690,11 @@
                                       "aria-expanded": String(isExpanded),
                                       "aria-controls": isExpanded ? popoverId : undefined,
                                       "aria-keyshortcuts": "ArrowLeft ArrowRight",
-                                      onClick: () => setActiveStateStationKey(
-                                        isExpanded ? null : selectionKey,
-                                      ),
-                                      onKeyDown: (event) => {
-                                        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                                        event.preventDefault();
-                                        const direction = event.key === "ArrowRight" ? 1 : -1;
-                                        const nextIndex = (
-                                          stationIndex + direction + state.stations.length
-                                        ) % state.stations.length;
-                                        const nextStation = state.stations[nextIndex];
-                                        setActiveStateStationKey(`${state.uf}|${nextStation.key}`);
-                                        document.getElementById(
-                                          `state-volume-segment-${state.uf}-${nextIndex}`,
-                                        )?.focus();
+                                      onClick: (event) => {
+                                        event.currentTarget.focus();
+                                        setActiveStateStationKey(
+                                          isExpanded ? null : selectionKey,
+                                        );
                                       },
                                     });
                                   })),
