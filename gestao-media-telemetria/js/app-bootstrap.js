@@ -14,6 +14,7 @@ const pageScripts = {
   "torre-cnpj.html": () => {},
   "torre-cnpj-volume.html": () => {},
   "torre-notas-fiscais.html": () => import("./invoice-reconciliation.js"),
+  "torre-frota.html": () => import("./fleet-availability.js"),
   "torre-romano.html": () => {},
   "admin-users.html": () => import("./admin-users.js"),
   "migrar-dados.html": () => import("./migrate-data.js"),
@@ -24,6 +25,7 @@ const pagesWithoutSharedStorage = new Set([
   "torre-cnpj.html",
   "torre-cnpj-volume.html",
   "torre-notas-fiscais.html",
+  "torre-frota.html",
   "torre-romano.html",
 ]);
 
@@ -38,6 +40,7 @@ const appendTorreNavigation = (pageName) => {
     ["torre-cnpj.html", "Resumo por CNPJ", "table_view"],
     ["torre-cnpj-volume.html", "Volume e preço por litro", "monitoring"],
     ["torre-notas-fiscais.html", "Notas Fiscais", "receipt_long"],
+    ["torre-frota.html", "Frota", "local_shipping"],
     ["torre-romano.html", "Gerador de mensagem", "edit_note"],
   ];
   const menu = document.createElement("details");

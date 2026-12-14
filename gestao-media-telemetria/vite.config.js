@@ -15,6 +15,7 @@ export default defineConfig({
         "torre-cnpj.html",
         "torre-cnpj-volume.html",
         "torre-notas-fiscais.html",
+        "torre-frota.html",
         "torre-romano.html",
         "login.html",
         "admin-users.html",

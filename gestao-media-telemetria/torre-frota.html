@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Libardo Transportes — Torre | Frota</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Roboto+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/tailwind.css">
+  <link rel="stylesheet" href="css/variables.css">
+  <link rel="stylesheet" href="css/global.css">
+  <link rel="stylesheet" href="css/fleet-availability.css">
+  <script defer src="theme-controller.js"></script>
+</head>
+<body class="min-h-screen bg-light-surface text-light-on-surface font-body antialiased flex flex-col">
+  <header class="bg-primary text-on-primary sticky top-0 z-40 border-b border-secondary/40 shadow-sm">
+    <div class="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-y-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-headline text-lg font-black tracking-wider text-white">LIBARDO</span>
+          <span class="text-[10px] uppercase font-bold tracking-widest bg-secondary px-1.5 py-0.5 rounded text-gray-200">Transportes</span>
+        </div>
+        <p class="text-[11px] text-gray-400 font-label tracking-tight">Gestão de Frotas &amp; Telemetria Integrada</p>
+      </div>
+      <nav aria-label="Navegação principal" class="flex items-center pl-0 md:pl-4 border-l-0 md:border-l border-gray-700/60 text-sm">
+        <details class="group relative">
+          <summary class="flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-1.5 font-medium text-white hover:bg-secondary/40">
+            <span class="material-symbols-outlined text-base" aria-hidden="true">monitoring</span><span>Consumo e telemetria</span><span class="material-symbols-outlined text-base" aria-hidden="true">expand_more</span>
+          </summary>
+          <div class="navigation-menu absolute left-0 top-full z-50 mt-2 flex min-w-56 flex-col gap-1 rounded-md border border-gray-700/60 bg-primary p-1 shadow-lg">
+            <a href="index.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white">Amostragem de dados</a>
+            <a href="rankings.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white">Rankings Top 10</a>
+            <a href="historico.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white">Histórico</a>
+            <a href="comparativo.html" class="flex items-center gap-2 rounded-md px-3 py-2 text-gray-300 transition-colors hover:bg-secondary/40 hover:text-white">Comparativo</a>
+          </div>
+        </details>
+      </nav>
+    </div>
+  </header>
+  <main class="fleet-page flex-1">
+    <section class="fleet-heading">
+      <div>
+        <p class="fleet-eyebrow">CONTROLE OPERACIONAL</p>
+        <h1>Disponibilidade da frota</h1>
+        <p>Acompanhe os veículos indisponíveis e a previsão de liberação.</p>
+      </div>
+      <span class="fleet-total"><strong>91</strong> veículos na frota</span>
+    </section>
+    <p id="fleet-status" class="fleet-status" role="status" aria-live="polite">Conectando à disponibilidade da frota…</p>
+    <section class="fleet-summary" aria-label="Resumo da disponibilidade" aria-live="polite">
+      <article class="fleet-card fleet-card-available">
+        <span class="fleet-card-label">Disponíveis</span>
+        <strong id="available-count">—</strong>
+        <span id="available-percent">—</span>
+      </article>
+      <article class="fleet-card fleet-card-unavailable">
+        <button id="category-toggle" class="fleet-card-trigger" type="button" aria-expanded="false" aria-controls="category-popover">
+          <span class="fleet-card-label">Indisponíveis <span aria-hidden="true">ⓘ</span></span>
+          <strong id="unavailable-count">—</strong>
+          <span id="unavailable-percent">—</span>
+        </button>
+        <div id="category-popover" class="fleet-popover" hidden>
+          <h2>Indisponíveis por motivo</h2>
+          <div id="category-chart" class="fleet-category-chart"></div>
+        </div>
+      </article>
+    </section>
+    <section class="fleet-list-panel" aria-labelledby="fleet-list-title">
+      <div class="fleet-list-heading">
+        <div>
+          <h2 id="fleet-list-title">Veículos indisponíveis</h2>
+          <p>Qualquer campo preenchido identifica um veículo indisponível. Linhas vazias não entram nos totais.</p>
+        </div>
+        <button id="add-vehicle" class="fleet-add-button" type="button">＋ Adicionar veículo</button>
+      </div>
+      <div class="fleet-table-wrap">
+        <table class="fleet-table">
+          <thead><tr><th scope="col">Placa</th><th scope="col">Motorista</th><th scope="col">Motivo</th><th scope="col">Previsão de liberação</th><th scope="col"><span class="visually-hidden">Ações</span></th></tr></thead>
+          <tbody id="fleet-rows"></tbody>
+        </table>
+      </div>
+      <p id="fleet-empty" class="fleet-empty" hidden>Nenhum veículo indisponível informado.</p>
+    </section>
+  </main>
+  <footer class="mt-auto border-t border-light-outline bg-white py-3 px-6 text-xs text-light-on-surface-variant flex items-center justify-between">
+    <span class="font-bold text-primary">Libardo Transportes</span><span>Torre · Frota</span>
+  </footer>
+  <script type="module" src="js/app-bootstrap.js"></script>
+</body>
+</html>

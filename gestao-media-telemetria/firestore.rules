@@ -34,5 +34,25 @@ service cloud.firestore {
       allow read: if hasAllowedProfile();
       allow write: if isAdmin();
     }
+
+    // The admin store validates each vehicle; Rules enforce the trusted-admin
+    // boundary, state envelope, and fleet-wide maximum (Rules cannot iterate lists).
+    match /fleetAvailability/{stateId} {
+      allow read: if stateId == 'current' && hasAllowedProfile();
+      allow create, update: if stateId == 'current'
+        && isAdmin()
+        && request.resource.data.keys().hasAll([
+          'vehicles', 'schemaVersion', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'vehicles', 'schemaVersion', 'updatedAt'
+        ])
+        && request.resource.data.vehicles is list
+        && request.resource.data.vehicles.size() <= 91
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }

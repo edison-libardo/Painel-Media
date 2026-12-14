@@ -31,7 +31,8 @@ O painel não baixa backups automaticamente; use o botão **Backup** para baixar
 - Salvamento automático no navegador, sem downloads de backup após alterações; há opção para baixar um backup JSON manualmente ou restaurar um arquivo existente.
 - A página **Histórico** permite salvar snapshots mensais locais, renomeá-los, visualizá-los e editar todas as colunas de um snapshot. No modo de edição, também é possível excluir linhas com confirmação; os indicadores são recalculados e as alterações são salvas no próprio histórico sem modificar os dados atuais do painel.
 - A página **Comparativo** compara dois históricos salvos com cartões de KPI por métrica, mostrando o período de referência, o anterior e a variação absoluta; inclui rankings Top 10 responsivos vinculados aos mesmos motoristas do período anterior e distribuição das cinco faixas de notas de telemetria com barras proporcionais.
-- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas **Resumo por CNPJ**, **Volume e preço por litro**, **Notas Fiscais** e **Gerador de mensagem**. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
+- A página **Frota** acompanha a disponibilidade dos 91 veículos, mostra quantidades e percentuais, permite registrar placas indisponíveis e seus motivos e atualiza os dados em tempo real. Administradores editam a lista; consultores têm acesso de leitura.
+- O menu **Torre**, ao lado de **Consumo e telemetria**, reúne as páginas **Resumo por CNPJ**, **Volume e preço por litro**, **Notas Fiscais**, **Frota** e **Gerador de mensagem**. Elas mantêm o cabeçalho e o acesso autenticado do Libardo, com conteúdo integrado visualmente à página principal.
 - **Notas Fiscais** aceita vários PDFs, extrai e soma o campo **Valor Total da Nota** e compara o resultado com a soma dos boletos informados. Para cada boleto, sugere as notas que totalizam o valor; combinações ambíguas exigem seleção manual e notas direcionadas a mais de um boleto são sinalizadas. O processamento ocorre no navegador; confira os valores extraídos. PDFs sem texto selecionável podem ser corrigidos manualmente no próprio painel.
 - Um seletor deslizante com ícones de sol e lua alterna entre os temas claro e escuro em todas as telas; a preferência é compartilhada com os painéis da Torre e persiste no navegador.
 
@@ -106,7 +107,7 @@ O workflow de GitHub Actions publica uma prévia estática em `https://edison-li
 
 GitHub Pages serve apenas arquivos estáticos e não executa funções Netlify; portanto, recursos que dependam dessas funções não estarão disponíveis nessa prévia. O Netlify continua sendo o ambiente de produção e mantém as interações do backend. A configuração padrão do Netlify não é alterada.
 
-As páginas Torre são `torre-cnpj.html`, `torre-cnpj-volume.html` e `torre-romano.html`. As telas CNPJ e o Gerador de Mensagem são apresentados sem moldura de iframe, com altura ajustada automaticamente; o Gerador mantém seu fundo romano original. Os estilos e o estado local das aplicações permanecem isolados do layout Libardo. O bootstrap exige usuário autenticado antes de carregar cada iframe; o acesso direto às páginas publicadas redireciona ao wrapper correspondente. As telas Torre não inicializam os dados compartilhados do painel Consumo e telemetria.
+As páginas Torre incluem `torre-cnpj.html`, `torre-cnpj-volume.html`, `torre-notas-fiscais.html`, `torre-frota.html` e `torre-romano.html`. As telas CNPJ e o Gerador de Mensagem são apresentados sem moldura de iframe, com altura ajustada automaticamente; o Gerador mantém seu fundo romano original. Os estilos e o estado local das aplicações permanecem isolados do layout Libardo. O bootstrap exige usuário autenticado antes de carregar cada iframe; o acesso direto às páginas publicadas redireciona ao wrapper correspondente. As telas Torre não inicializam os dados compartilhados do painel Consumo e telemetria.
 
 ## Importação
 
@@ -147,7 +148,7 @@ py -m unittest discover -s tests -t .
 
 The web app uses Firebase Authentication (email/password) and Cloud Firestore. The Firebase web configuration lives in `js/firebase-config.js`; its API key is intended for browser use and is not an administrative credential.
 
-1. Enable Email/Password in Firebase Authentication and create a Firestore database in production mode. Publish `firestore.rules` before inviting users.
+1. Enable Email/Password in Firebase Authentication and create a Firestore database in production mode. Publish `firestore.rules` before inviting users and whenever access rules change. The Netlify and GitHub Pages builds do not publish Firestore rules; the Frota page reads `fleetAvailability/current` for `adm`/`consultor` and allows writes only for `adm`.
 2. Create the first user in Firebase Authentication. In Firestore, create `users/{uid}` with `email` and `role: "adm"` so that this first account can access the panel.
 3. Create a dedicated Google Cloud service account for the Netlify function. Grant only Firebase Authentication Admin and Cloud Datastore User permissions. Store its JSON key as the Netlify environment variable `FIREBASE_SERVICE_ACCOUNT`; never commit or send the key.
 4. Deploy the project root through a private Git repository. The `netlify.toml` blocks direct public access to `/data/*` and the function source directory.
