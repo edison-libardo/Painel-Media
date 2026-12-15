@@ -14,6 +14,92 @@ const fields = ["plate", "driver", "reason", "releaseDate", "occurrenceStartDate
 const recordFields = ["id", ...fields, "noReleaseDate"];
 const legacyRecordFields = ["id", "plate", "driver", "reason", "releaseDate"];
 const releaseDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+const snapshotDatePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+export const isValidFleetDate = (value) => {
+  if (typeof value !== "string" || !snapshotDatePattern.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  if (month < 1 || month > 12 || day < 1) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year
+    && date.getUTCMonth() === month - 1
+    && date.getUTCDate() === day;
+};
+
+export const daysInFleetMonth = (year, monthIndex) =>
+  new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+
+export const formatFleetDate = (year, monthIndex, day) =>
+  `${String(year).padStart(4, "0")}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+export const validateFleetSnapshotVehicles = (records) => {
+  if (!Array.isArray(records) || records.length > FLEET_TOTAL) {
+    throw new Error("A captura diária da frota tem estrutura inválida.");
+  }
+  const ids = new Set();
+  return records.map((record) => {
+    const vehicle = normalizeFleetRecord(record);
+    validateFleetRecord(vehicle);
+    if (ids.has(vehicle.id)) throw new Error("A captura contém veículos duplicados.");
+    ids.add(vehicle.id);
+    return vehicle;
+  });
+};
+
+export const validateFleetSnapshot = (snapshot, expectedDate = snapshot?.date) => {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    throw new Error("Captura diária da frota inválida.");
+  }
+  const requiredKeys = [
+    "schemaVersion", "date", "capturedAt", "capturedBy", "vehicles", "updatedAt",
+  ];
+  const keys = Object.keys(snapshot);
+  if (
+    keys.length !== requiredKeys.length
+    || !requiredKeys.every((key) => Object.hasOwn(snapshot, key))
+  ) {
+    throw new Error("A captura diária da frota tem campos ausentes ou não permitidos.");
+  }
+  if (!isValidFleetDate(snapshot.date) || snapshot.date !== expectedDate) {
+    throw new Error("A data da captura não corresponde ao documento.");
+  }
+  if (snapshot.schemaVersion !== 1) {
+    throw new Error("A captura diária da frota tem estrutura inválida.");
+  }
+  if (
+    !snapshot.capturedAt || typeof snapshot.capturedAt.toDate !== "function"
+    || !snapshot.updatedAt || typeof snapshot.updatedAt.toDate !== "function"
+    || typeof snapshot.capturedBy !== "string" || !snapshot.capturedBy
+  ) throw new Error("A captura diária da frota tem metadados inválidos.");
+  const vehicles = validateFleetSnapshotVehicles(snapshot.vehicles);
+  return { ...snapshot, vehicles };
+};
+
+export const calculateMonthlyFleetAverage = (snapshots, throughDate) => {
+  if (!isValidFleetDate(throughDate)) {
+    throw new Error("Data inválida para o cálculo da média mensal.");
+  }
+  const monthStart = `${throughDate.slice(0, 7)}-01`;
+  const included = snapshots.filter((snapshot) =>
+    snapshot.date >= monthStart
+    && snapshot.date <= throughDate
+    && Array.isArray(snapshot.vehicles));
+  const dailySummaries = included.map((snapshot) =>
+    calculateFleetSummary(snapshot.vehicles));
+  const averageAvailableCount = included.length
+    ? dailySummaries.reduce((total, summary) => total + summary.availableCount, 0) / included.length
+    : null;
+  const averageDailyPercent = included.length
+    ? dailySummaries.reduce((total, summary) => total + summary.availablePercent, 0) / included.length
+    : null;
+  return {
+    snapshotCount: included.length,
+    averageAvailableCount,
+    averagePercent: averageDailyPercent === null
+      ? null
+      : Number(averageDailyPercent.toFixed(1)),
+  };
+};
 
 const isValidISODate = (value) => {
   if (!releaseDatePattern.test(value)) return false;

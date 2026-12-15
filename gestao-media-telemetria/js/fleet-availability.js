@@ -1,13 +1,18 @@
 import {
   canAddFleetRecord,
+  calculateMonthlyFleetAverage,
   calculateFleetSummary,
+  daysInFleetMonth,
+  formatFleetDate,
   FLEET_REASONS,
   reconcileFleetRowAfterDeleteFailure,
 } from "./services/fleet-availability-model.js";
 import {
   createFleetVehicle,
   removeFleetVehicle,
+  saveFleetSnapshot,
   subscribeToFleetAvailability,
+  subscribeToFleetSnapshots,
   updateFleetVehicle,
 } from "./services/fleet-availability-store.js";
 import {
@@ -29,6 +34,18 @@ const elements = {
   unavailableCount: document.querySelector("#unavailable-count"),
   unavailablePercent: document.querySelector("#unavailable-percent"),
   categoryChart: document.querySelector("#category-chart"),
+  monthLabel: document.querySelector("#fleet-month-label"),
+  previousMonth: document.querySelector("#previous-month"),
+  nextMonth: document.querySelector("#next-month"),
+  periodTabs: document.querySelector("#fleet-period-tabs"),
+  viewPanel: document.querySelector("#fleet-view-panel"),
+  viewDescription: document.querySelector("#fleet-view-description"),
+  snapshotStatus: document.querySelector("#fleet-snapshot-status"),
+  saveSnapshot: document.querySelector("#save-fleet-snapshot"),
+  monthlyAverage: document.querySelector("#monthly-average"),
+  monthlyCoverage: document.querySelector("#monthly-coverage"),
+  listTitle: document.querySelector("#fleet-list-title"),
+  listDescription: document.querySelector("#fleet-list-description"),
 };
 const canEdit = document.body.dataset.userRole === "adm";
 const rowsById = new Map();
@@ -44,6 +61,15 @@ let sequence = 0;
 let writeErrorMessage = "";
 let addInProgress = false;
 let hasLoadedFleet = false;
+let period = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+let selectedMode = "current";
+let selectedDay = new Date().getDate();
+let monthlySnapshots = [];
+let selectedSnapshot = null;
+let snapshotsError = "";
+let snapshotsLoading = true;
+let unsubscribeSnapshots = null;
+let snapshotSaveInProgress = false;
 
 const setStatus = (message, isError = false) => {
   elements.status.textContent = message;
@@ -62,6 +88,7 @@ const updateSyncStatus = () => {
   } else {
     setStatus("Conectado · dados sincronizados ao vivo.");
   }
+  updateSnapshotAvailability();
 };
 
 const displayPercent = (value) => `${value.toLocaleString("pt-BR", {
@@ -69,15 +96,57 @@ const displayPercent = (value) => `${value.toLocaleString("pt-BR", {
   maximumFractionDigits: 1,
 })}%`;
 
+const todayISO = () => {
+  const today = new Date();
+  return formatFleetDate(today.getFullYear(), today.getMonth(), today.getDate());
+};
+
+const selectedDateISO = () => formatFleetDate(
+  period.getFullYear(),
+  period.getMonth(),
+  selectedDay,
+);
+
+const hasPendingFleetChanges = () => pendingSaves.size
+  || queuedChanges.size
+  || retryChanges.size
+  || writeQueues.size
+  || deletingIds.size
+  || addInProgress;
+
+const updateSnapshotAvailability = () => {
+  elements.saveSnapshot.disabled = !hasLoadedFleet
+    || snapshotsLoading
+    || Boolean(snapshotsError)
+    || selectedMode === "current"
+    || selectedDateISO() > todayISO()
+    || hasPendingFleetChanges()
+    || snapshotSaveInProgress;
+};
+
+const showSnapshotStatus = (message, isError = false) => {
+  elements.snapshotStatus.textContent = message;
+  elements.snapshotStatus.dataset.state = isError ? "error" : "ready";
+};
+
 const updateAddAvailability = () => {
+  const editingLiveState = selectedMode === "current";
   elements.add.disabled = !canEdit
+    || !editingLiveState
     || addInProgress
     || !hasLoadedFleet
     || !canAddFleetRecord(rowsById.size);
 };
 
-const renderSummary = () => {
-  const records = [...confirmedRowsById.values()];
+const renderSummary = (records) => {
+  if (!records) {
+    elements.availableCount.textContent = "—";
+    elements.availablePercent.textContent = "Sem registro";
+    elements.unavailableCount.textContent = "—";
+    elements.unavailablePercent.textContent = "Sem registro";
+    elements.categoryChart.replaceChildren();
+    return;
+  }
   const summary = calculateFleetSummary(records);
   elements.availableCount.textContent = summary.availableCount;
   elements.availablePercent.textContent = `${displayPercent(summary.availablePercent)} da frota`;
@@ -107,11 +176,164 @@ const renderSummary = () => {
   });
 };
 
-const createField = (row, field, label, type = "text") => {
+const renderMonthlyAverage = () => {
+  const endDate = selectedMode === "current" ? todayISO() : selectedDateISO();
+  const average = calculateMonthlyFleetAverage(monthlySnapshots, endDate);
+  if (average.snapshotCount) {
+    elements.monthlyAverage.textContent = displayPercent(average.averagePercent);
+    elements.monthlyCoverage.textContent = `${average.snapshotCount} ${
+      average.snapshotCount === 1 ? "captura considerada" : "capturas consideradas"
+    } · média de ${average.averageAvailableCount.toLocaleString("pt-BR", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} veículos disponíveis`;
+  } else {
+    elements.monthlyAverage.textContent = "—";
+    elements.monthlyCoverage.textContent = snapshotsError
+      ? "Não foi possível carregar as capturas deste mês."
+      : "Nenhuma captura salva até esta data.";
+  }
+};
+
+const renderPeriodTabs = () => {
+  const year = period.getFullYear();
+  const monthIndex = period.getMonth();
+  elements.monthLabel.textContent = period.toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+  });
+  const now = new Date();
+  elements.nextMonth.disabled = year > now.getFullYear()
+    || (year === now.getFullYear() && monthIndex >= now.getMonth());
+  const restoreTabFocus = elements.periodTabs.contains(document.activeElement);
+  elements.periodTabs.replaceChildren();
+
+  const createTab = (label, mode, day = null) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "fleet-day-tab";
+    button.setAttribute("role", "tab");
+    const selected = selectedMode === mode && (mode === "current" || selectedDay === day);
+    button.id = mode === "current" ? "fleet-tab-current" : `fleet-tab-day-${day}`;
+    button.setAttribute("aria-controls", "fleet-view-panel");
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    button.setAttribute("aria-label", mode === "current"
+      ? "Estado atual da frota"
+      : `Dia ${day} de ${elements.monthLabel.textContent}`);
+    button.textContent = label;
+    button.addEventListener("click", () => {
+      selectedMode = mode;
+      if (mode === "current") {
+        const today = new Date();
+        period = new Date(today.getFullYear(), today.getMonth(), 1);
+        selectedDay = today.getDate();
+        loadSnapshotsForPeriod();
+      } else {
+        selectedDay = day;
+        renderView();
+      }
+    });
+    button.addEventListener("keydown", (event) => {
+      const tabs = [...elements.periodTabs.querySelectorAll('[role="tab"]')];
+      const index = tabs.indexOf(button);
+      let nextIndex = index;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[nextIndex].focus();
+      tabs[nextIndex].click();
+    });
+    elements.periodTabs.append(button);
+  };
+
+  createTab("Atual", "current");
+  for (let day = 1; day <= daysInFleetMonth(year, monthIndex); day += 1) {
+    createTab(String(day), "day", day);
+  }
+  const activeTab = selectedMode === "current"
+    ? "fleet-tab-current"
+    : `fleet-tab-day-${selectedDay}`;
+  elements.viewPanel.setAttribute("aria-labelledby", activeTab);
+  if (restoreTabFocus) {
+    elements.periodTabs.querySelector('[aria-selected="true"]')?.focus();
+  }
+};
+
+const renderView = () => {
+  const isCurrent = selectedMode === "current";
+  selectedSnapshot = isCurrent
+    ? null
+    : monthlySnapshots.find((snapshot) => snapshot.date === selectedDateISO()) || null;
+  const displayedRecords = isCurrent
+    ? [...rowsById.values()]
+    : selectedSnapshot?.vehicles || [];
+  renderPeriodTabs();
+  renderSummary(isCurrent
+    ? [...confirmedRowsById.values()]
+    : selectedSnapshot ? displayedRecords : null);
+  renderRows(displayedRecords, isCurrent);
+  renderMonthlyAverage();
+  elements.viewDescription.textContent = isCurrent
+    ? "Estado vivo da frota. As alterações são sincronizadas automaticamente."
+    : selectedSnapshot
+      ? `Captura de ${selectedDateISO()} · histórico somente para leitura.`
+      : snapshotsError
+        ? `Não foi possível verificar a captura de ${selectedDateISO()}.`
+        : `Nenhuma captura registrada para ${selectedDateISO()}.`;
+  elements.listTitle.textContent = isCurrent
+    ? "Veículos indisponíveis"
+    : `Veículos indisponíveis · ${selectedDateISO()}`;
+  elements.listDescription.textContent = isCurrent
+    ? "Qualquer informação de ocorrência identifica um veículo indisponível. Linhas vazias não entram nos totais."
+    : selectedSnapshot
+      ? "Esta captura é somente para leitura. Linhas vazias não entram nos totais."
+      : snapshotsError
+        ? "O histórico está indisponível por erro de leitura."
+        : "Sem registro para este dia. Uma captura diária precisa ser criada manualmente.";
+  elements.saveSnapshot.hidden = !canEdit || isCurrent;
+  elements.saveSnapshot.textContent = selectedSnapshot
+    ? "Substituir captura deste dia"
+    : "Salvar captura deste dia";
+  elements.add.hidden = !canEdit || !isCurrent;
+  updateAddAvailability();
+  updateSnapshotAvailability();
+};
+
+const loadSnapshotsForPeriod = () => {
+  unsubscribeSnapshots?.();
+  monthlySnapshots = [];
+  snapshotsError = "";
+  snapshotsLoading = true;
+  showSnapshotStatus("Carregando capturas diárias…");
+  renderView();
+  unsubscribeSnapshots = subscribeToFleetSnapshots(
+    period.getFullYear(),
+    period.getMonth(),
+    (snapshots) => {
+      monthlySnapshots = snapshots;
+      snapshotsError = "";
+      snapshotsLoading = false;
+      showSnapshotStatus("");
+      renderView();
+    },
+    (error) => {
+      snapshotsError = error.message || "erro desconhecido";
+      snapshotsLoading = false;
+      showSnapshotStatus(`Erro ao ler capturas diárias: ${snapshotsError}`, true);
+      renderView();
+    },
+  );
+};
+
+const createField = (row, field, label, editable, type = "text") => {
   const input = document.createElement("input");
   input.type = type;
   input.value = row[field] || "";
-  input.disabled = !canEdit;
+  input.disabled = !editable;
   input.setAttribute("aria-label", `${label} do veículo ${sequence}`);
   if (type === "text") input.maxLength = field === "plate" ? 20 : 120;
   input.addEventListener("input", () => {
@@ -153,23 +375,23 @@ const updateDuplicateWarnings = () => {
   });
 };
 
-const renderRows = () => {
+const renderRows = (records = [...rowsById.values()], editable = selectedMode === "current") => {
   elements.rows.replaceChildren();
-  [...rowsById.values()].forEach((row) => {
+  records.forEach((row) => {
     sequence += 1;
     const tr = document.createElement("tr");
     tr.dataset.rowId = row.id;
     const plateCell = document.createElement("td");
-    plateCell.append(createField(row, "plate", "Placa"));
+    plateCell.append(createField(row, "plate", "Placa", editable && canEdit));
     const duplicate = document.createElement("span");
     duplicate.className = "fleet-duplicate-warning";
     duplicate.setAttribute("aria-live", "polite");
     plateCell.append(duplicate);
     const driverCell = document.createElement("td");
-    driverCell.append(createField(row, "driver", "Motorista"));
+    driverCell.append(createField(row, "driver", "Motorista", editable && canEdit));
     const reasonCell = document.createElement("td");
     const select = document.createElement("select");
-    select.disabled = !canEdit;
+    select.disabled = !editable || !canEdit;
     select.setAttribute("aria-label", `Motivo do veículo ${sequence}`);
     const placeholder = document.createElement("option");
     placeholder.value = "";
@@ -197,11 +419,18 @@ const renderRows = () => {
       row,
       "occurrenceStartDate",
       "Início de Ocorrência",
+      editable && canEdit,
       "date",
     ));
     const dateCell = document.createElement("td");
-    const releaseDate = createField(row, "releaseDate", "Previsão de liberação", "date");
-    releaseDate.disabled = !canEdit || row.noReleaseDate;
+    const releaseDate = createField(
+      row,
+      "releaseDate",
+      "Previsão de liberação",
+      editable && canEdit,
+      "date",
+    );
+    releaseDate.disabled = !editable || !canEdit || row.noReleaseDate;
     const forecastControls = document.createElement("div");
     forecastControls.className = "fleet-forecast-controls";
     forecastControls.append(releaseDate);
@@ -210,12 +439,12 @@ const renderRows = () => {
     const noReleaseCheckbox = document.createElement("input");
     noReleaseCheckbox.type = "checkbox";
     noReleaseCheckbox.checked = row.noReleaseDate;
-    noReleaseCheckbox.disabled = !canEdit;
+    noReleaseCheckbox.disabled = !editable || !canEdit;
     noReleaseCheckbox.setAttribute("aria-label", `Sem Previsão do veículo ${sequence}`);
     noReleaseCheckbox.addEventListener("change", () => {
       const noReleaseDate = noReleaseCheckbox.checked;
       if (noReleaseDate) releaseDate.value = "";
-      releaseDate.disabled = !canEdit || noReleaseDate;
+      releaseDate.disabled = !editable || !canEdit || noReleaseDate;
       recordFieldChange(row, {
         noReleaseDate,
         ...(noReleaseDate ? { releaseDate: "" } : {}),
@@ -227,7 +456,7 @@ const renderRows = () => {
     forecastControls.append(noReleaseLabel);
     dateCell.append(forecastControls);
     const actionCell = document.createElement("td");
-    if (canEdit) {
+    if (editable && canEdit) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "fleet-remove-button";
@@ -239,9 +468,16 @@ const renderRows = () => {
     tr.append(plateCell, driverCell, reasonCell, occurrenceCell, dateCell, actionCell);
     elements.rows.append(tr);
   });
-  elements.empty.hidden = rowsById.size > 0;
+  elements.empty.textContent = editable
+    ? "Nenhum veículo indisponível informado."
+    : selectedSnapshot
+      ? "Nenhum veículo indisponível informado nesta captura."
+      : snapshotsError
+        ? `Não foi possível carregar os dados de ${selectedDateISO()}.`
+        : `Sem registro de disponibilidade para ${selectedDateISO()}.`;
+  elements.empty.hidden = records.length > 0;
   updateAddAvailability();
-  updateDuplicateWarnings();
+  if (editable) updateDuplicateWarnings();
 };
 
 const scheduleQueuedSave = (id) => {
@@ -296,6 +532,7 @@ const queueSave = (row, field) => {
 const deleteRow = async (id) => {
   if (deletingIds.has(id)) return;
   deletingIds.add(id);
+  updateSnapshotAvailability();
   saveDebouncer.cancel(id);
   rowsById.delete(id);
   renderRows();
@@ -307,7 +544,7 @@ const deleteRow = async (id) => {
     revisions.delete(id);
     await removeFleetVehicle(id);
     confirmedRowsById.delete(id);
-    renderSummary();
+    renderView();
     writeErrorMessage = "";
     setStatus("Veículo removido.");
   } catch (error) {
@@ -317,8 +554,7 @@ const deleteRow = async (id) => {
       id,
       error,
     );
-    renderRows();
-    renderSummary();
+    renderView();
     if (alreadyRemoved) {
       writeErrorMessage = "";
       setStatus("Outro administrador já havia removido este veículo.");
@@ -328,10 +564,12 @@ const deleteRow = async (id) => {
     }
   } finally {
     deletingIds.delete(id);
+    updateSnapshotAvailability();
   }
 };
 
 elements.add.addEventListener("click", async () => {
+  if (!canEdit || selectedMode !== "current") return;
   if (!hasLoadedFleet) {
     setStatus("Aguarde a leitura inicial da frota antes de adicionar registros.", true);
     return;
@@ -344,6 +582,7 @@ elements.add.addEventListener("click", async () => {
   }
   addInProgress = true;
   updateAddAvailability();
+  updateSnapshotAvailability();
   try {
     const record = {
       plate: "",
@@ -355,7 +594,7 @@ elements.add.addEventListener("click", async () => {
     };
     const id = await createFleetVehicle(record);
     rowsById.set(id, { id, ...record });
-    renderRows();
+    renderView();
     writeErrorMessage = "";
     setStatus("Linha adicionada.");
   } catch (error) {
@@ -364,11 +603,54 @@ elements.add.addEventListener("click", async () => {
   } finally {
     addInProgress = false;
     updateAddAvailability();
+    updateSnapshotAvailability();
   }
 });
 
-elements.add.hidden = !canEdit;
-updateAddAvailability();
+const changePeriod = (monthOffset) => {
+  period = new Date(period.getFullYear(), period.getMonth() + monthOffset, 1);
+  selectedMode = "day";
+  selectedDay = 1;
+  loadSnapshotsForPeriod();
+};
+
+elements.previousMonth.addEventListener("click", () => changePeriod(-1));
+elements.nextMonth.addEventListener("click", () => {
+  if (!elements.nextMonth.disabled) changePeriod(1);
+});
+
+elements.saveSnapshot.addEventListener("click", async () => {
+  const date = selectedDateISO();
+  if (!canEdit || selectedMode === "current" || date > todayISO()) {
+    showSnapshotStatus("Não é possível salvar uma captura para uma data futura.", true);
+    return;
+  }
+  if (hasPendingFleetChanges()) {
+    showSnapshotStatus("Aguarde a sincronização das alterações da frota antes de salvar a captura.", true);
+    updateSnapshotAvailability();
+    return;
+  }
+  if (snapshotSaveInProgress) return;
+  const replacing = monthlySnapshots.some((snapshot) => snapshot.date === date);
+  const prompt = replacing
+    ? `Já existe uma captura para ${date}. Deseja substituí-la pela versão confirmada atual da frota?`
+    : `Salvar uma cópia completa do estado confirmado da frota para ${date}?`;
+  if (!window.confirm(prompt)) return;
+
+  snapshotSaveInProgress = true;
+  updateSnapshotAvailability();
+  showSnapshotStatus("Salvando captura diária…");
+  try {
+    await saveFleetSnapshot(date, replacing);
+    showSnapshotStatus(`Captura de ${date} salva com sucesso.`);
+  } catch (error) {
+    showSnapshotStatus(`Erro ao salvar captura diária: ${error.message || "falha desconhecida"}`, true);
+  } finally {
+    snapshotSaveInProgress = false;
+    updateSnapshotAvailability();
+  }
+});
+
 subscribeToFleetAvailability((records) => {
   const activeElement = document.activeElement;
   const isEditing = activeElement instanceof HTMLElement
@@ -387,8 +669,8 @@ subscribeToFleetAvailability((records) => {
     if (!incomingIds.has(id) && !pendingSaves.has(id)) rowsById.delete(id);
   });
   hasLoadedFleet = true;
-  if (!isEditing) renderRows();
-  renderSummary();
+  if (!isEditing) renderView();
+  else renderSummary([...confirmedRowsById.values()]);
   if (writeErrorMessage) {
     setStatus(writeErrorMessage, true);
   } else {
@@ -398,6 +680,8 @@ subscribeToFleetAvailability((records) => {
   setStatus(`Erro de conexão com a frota: ${error.message || "não foi possível ler os dados"}`, true);
 });
 
+renderPeriodTabs();
+loadSnapshotsForPeriod();
 window.addEventListener("online", () => {
   updateSyncStatus();
 });

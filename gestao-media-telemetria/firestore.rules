@@ -54,5 +54,27 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
+
+    match /fleetAvailabilitySnapshots/{snapshotId} {
+      allow read: if hasAllowedProfile();
+      allow create, update: if isAdmin()
+        && snapshotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasAll([
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles', 'updatedAt'
+        ])
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.date is string
+        && request.resource.data.date == snapshotId
+        && request.resource.data.capturedAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.capturedBy == request.auth.uid
+        && request.resource.data.vehicles is list
+        && request.resource.data.vehicles.size() <= 91;
+      allow delete: if false;
+    }
   }
 }

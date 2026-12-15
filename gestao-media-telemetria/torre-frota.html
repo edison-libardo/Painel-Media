@@ -49,39 +49,59 @@
       <span class="fleet-total"><strong>91</strong> veículos na frota</span>
     </section>
     <p id="fleet-status" class="fleet-status" role="status" aria-live="polite">Conectando à disponibilidade da frota…</p>
-    <section class="fleet-summary" aria-label="Resumo da disponibilidade" aria-live="polite">
-      <article class="fleet-card fleet-card-available">
-        <span class="fleet-card-label">Disponíveis</span>
-        <strong id="available-count">—</strong>
-        <span id="available-percent">—</span>
-      </article>
-      <article class="fleet-card fleet-card-unavailable">
-        <div class="fleet-card-content">
-          <span class="fleet-card-label">Indisponíveis <span aria-hidden="true">ⓘ</span></span>
-          <strong id="unavailable-count">—</strong>
-          <span id="unavailable-percent">—</span>
-        </div>
-      </article>
-    </section>
-    <section id="category-popover" class="fleet-popover" aria-labelledby="category-title">
-      <h2 id="category-title">Indisponíveis por motivo</h2>
-      <div id="category-chart" class="fleet-category-chart"></div>
-    </section>
-    <section class="fleet-list-panel" aria-labelledby="fleet-list-title">
-      <div class="fleet-list-heading">
-        <div>
-          <h2 id="fleet-list-title">Veículos indisponíveis</h2>
-          <p>Qualquer informação de ocorrência identifica um veículo indisponível. Linhas vazias não entram nos totais.</p>
-        </div>
-        <button id="add-vehicle" class="fleet-add-button" type="button">＋ Adicionar veículo</button>
+    <section class="fleet-period-panel" aria-label="Período da frota">
+      <div class="fleet-month-navigation">
+        <button id="previous-month" class="fleet-period-button" type="button" aria-label="Mês anterior">‹</button>
+        <h2 id="fleet-month-label" aria-live="polite"></h2>
+        <button id="next-month" class="fleet-period-button" type="button" aria-label="Próximo mês">›</button>
       </div>
-      <div class="fleet-table-wrap">
-        <table class="fleet-table">
-          <thead><tr><th scope="col">Placa</th><th scope="col">Motorista</th><th scope="col">Motivo</th><th scope="col">Início de Ocorrência</th><th scope="col">Previsão de liberação</th><th scope="col"><span class="visually-hidden">Ações</span></th></tr></thead>
-          <tbody id="fleet-rows"></tbody>
-        </table>
+      <div id="fleet-period-tabs" class="fleet-period-tabs" role="tablist" aria-label="Estado ou dia do mês" aria-orientation="horizontal"></div>
+    </section>
+    <section id="fleet-view-panel" class="fleet-view-panel" role="tabpanel" aria-labelledby="fleet-tab-current" tabindex="0">
+      <div class="fleet-snapshot-actions">
+        <p id="fleet-view-description">Estado vivo da frota. As alterações são sincronizadas automaticamente.</p>
+        <button id="save-fleet-snapshot" class="fleet-add-button" type="button" hidden>Salvar captura deste dia</button>
       </div>
-      <p id="fleet-empty" class="fleet-empty" hidden>Nenhum veículo indisponível informado.</p>
+      <p id="fleet-snapshot-status" class="fleet-snapshot-status" role="status" aria-live="polite"></p>
+      <section class="fleet-summary" aria-label="Resumo da disponibilidade" aria-live="polite">
+        <article class="fleet-card fleet-card-available">
+          <span class="fleet-card-label">Disponíveis</span>
+          <strong id="available-count">—</strong>
+          <span id="available-percent">—</span>
+        </article>
+        <article class="fleet-card fleet-card-average">
+          <span class="fleet-card-label">Média Mensal</span>
+          <strong id="monthly-average">—</strong>
+          <span id="monthly-coverage">Carregando capturas…</span>
+        </article>
+        <article class="fleet-card fleet-card-unavailable">
+          <div class="fleet-card-content">
+            <span class="fleet-card-label">Indisponíveis <span aria-hidden="true">ⓘ</span></span>
+            <strong id="unavailable-count">—</strong>
+            <span id="unavailable-percent">—</span>
+          </div>
+        </article>
+      </section>
+      <section id="category-popover" class="fleet-popover" aria-labelledby="category-title">
+        <h2 id="category-title">Indisponíveis por motivo</h2>
+        <div id="category-chart" class="fleet-category-chart"></div>
+      </section>
+      <section class="fleet-list-panel" aria-labelledby="fleet-list-title">
+        <div class="fleet-list-heading">
+          <div>
+            <h2 id="fleet-list-title">Veículos indisponíveis</h2>
+            <p id="fleet-list-description">Qualquer informação de ocorrência identifica um veículo indisponível. Linhas vazias não entram nos totais.</p>
+          </div>
+          <button id="add-vehicle" class="fleet-add-button" type="button">＋ Adicionar veículo</button>
+        </div>
+        <div class="fleet-table-wrap">
+          <table class="fleet-table">
+            <thead><tr><th scope="col">Placa</th><th scope="col">Motorista</th><th scope="col">Motivo</th><th scope="col">Início de Ocorrência</th><th scope="col">Previsão de liberação</th><th scope="col"><span class="visually-hidden">Ações</span></th></tr></thead>
+            <tbody id="fleet-rows"></tbody>
+          </table>
+        </div>
+        <p id="fleet-empty" class="fleet-empty" hidden>Nenhum veículo indisponível informado.</p>
+      </section>
     </section>
   </main>
   <footer class="mt-auto border-t border-light-outline bg-white py-3 px-6 text-xs text-light-on-surface-variant flex items-center justify-between">

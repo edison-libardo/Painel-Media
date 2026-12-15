@@ -2,16 +2,23 @@ import {
   collection,
   doc,
   onSnapshot,
+  orderBy,
+  query,
   runTransaction,
   serverTimestamp,
+  where,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { db } from "./firebase-client.js";
+import { auth, db } from "./firebase-client.js";
 import {
   addFleetRecord,
   removeFleetRecord,
   normalizeFleetRecord,
   updateFleetRecord,
   FLEET_TOTAL,
+  formatFleetDate,
+  isValidFleetDate,
+  validateFleetSnapshot,
+  validateFleetSnapshotVehicles,
   validateFleetRecord,
 } from "./fleet-availability-model.js";
 
@@ -96,3 +103,57 @@ export const updateFleetVehicle = (id, changes) =>
 
 export const removeFleetVehicle = (id) =>
   commitFleetMutation((vehicles) => removeFleetRecord(vehicles, id));
+
+export const subscribeToFleetSnapshots = (year, monthIndex, onValue, onError) => {
+  const firstDay = formatFleetDate(year, monthIndex, 1);
+  const lastDay = formatFleetDate(
+    year,
+    monthIndex,
+    new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate(),
+  );
+  const snapshotsQuery = query(
+    collection(db, "fleetAvailabilitySnapshots"),
+    where("date", ">=", firstDay),
+    where("date", "<=", lastDay),
+    orderBy("date"),
+  );
+  return onSnapshot(snapshotsQuery, (querySnapshot) => {
+    try {
+      const snapshots = querySnapshot.docs.map((document) =>
+        validateFleetSnapshot(document.data({ serverTimestamps: "estimate" }), document.id));
+      onValue(snapshots);
+    } catch (error) {
+      onError(error);
+    }
+  }, onError);
+};
+
+export const saveFleetSnapshot = async (date, allowReplace = false) => {
+  if (!isValidFleetDate(date)) throw new Error("Selecione uma data válida para a captura.");
+  const today = new Date();
+  const todayDate = formatFleetDate(today.getFullYear(), today.getMonth(), today.getDate());
+  if (date > todayDate) throw new Error("Não é possível salvar uma captura para uma data futura.");
+  if (!auth.currentUser?.uid) throw new Error("É necessário estar autenticado para salvar.");
+  const reference = doc(collection(db, "fleetAvailabilitySnapshots"), date);
+  await runTransaction(db, async (transaction) => {
+    const currentSnapshot = await transaction.get(stateReference);
+    const existing = await transaction.get(reference);
+    if (existing.exists()) {
+      validateFleetSnapshot(existing.data(), reference.id);
+      if (!allowReplace) {
+        throw new Error(`Já existe uma captura para ${date}. Confirme a substituição.`);
+      }
+    }
+    const normalizedVehicles = validateFleetSnapshotVehicles(
+      readVehicles(currentSnapshot).map((vehicle) => ({ ...vehicle })),
+    );
+    transaction.set(reference, {
+      schemaVersion: 1,
+      date,
+      capturedAt: serverTimestamp(),
+      capturedBy: auth.currentUser.uid,
+      vehicles: normalizedVehicles,
+      updatedAt: serverTimestamp(),
+    });
+  });
+};

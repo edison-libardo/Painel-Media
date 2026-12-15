@@ -3,13 +3,18 @@ import assert from "node:assert/strict";
 import {
   addFleetRecord,
   canAddFleetRecord,
+  calculateMonthlyFleetAverage,
   calculateFleetSummary,
+  daysInFleetMonth,
   FLEET_TOTAL,
+  formatFleetDate,
+  isValidFleetDate,
   isUnavailable,
   normalizeFleetRecord,
   reconcileFleetRowAfterDeleteFailure,
   removeFleetRecord,
   updateFleetRecord,
+  validateFleetSnapshot,
   validateFleetRecord,
 } from "../js/services/fleet-availability-model.js";
 import {
@@ -206,6 +211,83 @@ test("marcador Sem Previsão conta a ocorrência como indisponível", () => {
     occurrenceStartDate: "",
     noReleaseDate: false,
   }), false);
+});
+
+test("datas e limites dos meses são calculados sem depender de fuso horário", () => {
+  assert.equal(isValidFleetDate("2024-02-29"), true);
+  assert.equal(isValidFleetDate("2025-02-29"), false);
+  assert.equal(isValidFleetDate("2026-13-01"), false);
+  assert.equal(daysInFleetMonth(2024, 1), 29);
+  assert.equal(daysInFleetMonth(2025, 1), 28);
+  assert.equal(formatFleetDate(2026, 0, 3), "2026-01-03");
+});
+
+test("capturas diárias validam schema, data do documento, veículos e duplicatas", () => {
+  const vehicle = {
+    id: "snapshot-vehicle",
+    plate: "",
+    driver: "",
+    reason: "",
+    releaseDate: "",
+    occurrenceStartDate: "",
+    noReleaseDate: false,
+  };
+  const snapshot = {
+    schemaVersion: 1,
+    date: "2026-12-15",
+    capturedAt: { toDate: () => new Date("2026-12-15T12:00:00Z") },
+    updatedAt: { toDate: () => new Date("2026-12-15T12:00:00Z") },
+    capturedBy: "admin-uid",
+    vehicles: [vehicle],
+  };
+  assert.deepEqual(validateFleetSnapshot(snapshot, "2026-12-15").vehicles, [vehicle]);
+  assert.throws(() => validateFleetSnapshot(snapshot, "2026-12-14"), /não corresponde/);
+  assert.throws(() => validateFleetSnapshot({ ...snapshot, schemaVersion: 2 }), /estrutura inválida/);
+  assert.throws(() => validateFleetSnapshot({
+    ...snapshot,
+    vehicles: [vehicle, vehicle],
+  }), /duplicados/);
+  assert.throws(() => validateFleetSnapshot({ ...snapshot, unexpected: true }), /campos ausentes/);
+});
+
+test("média mensal considera somente capturas existentes até a data selecionada", () => {
+  const vehiclesForUnavailable = (count) => Array.from({ length: count }, (_, index) => ({
+    id: `unavailable-${count}-${index}`,
+    plate: `P${index}`,
+    driver: "",
+    reason: "",
+    releaseDate: "",
+    occurrenceStartDate: "",
+    noReleaseDate: false,
+  }));
+  const snapshots = [
+    { date: "2026-12-01", vehicles: vehiclesForUnavailable(1) },
+    { date: "2026-12-04", vehicles: vehiclesForUnavailable(3) },
+    { date: "2026-11-30", vehicles: vehiclesForUnavailable(20) },
+    { date: "2026-12-20", vehicles: vehiclesForUnavailable(50) },
+  ];
+
+  const average = calculateMonthlyFleetAverage(snapshots, "2026-12-10");
+  assert.equal(average.snapshotCount, 2);
+  assert.equal(average.averageAvailableCount, 89);
+  assert.equal(average.averagePercent, 97.8);
+  const referenceDays = calculateMonthlyFleetAverage([
+    { date: "2026-12-01", vehicles: vehiclesForUnavailable(10) },
+    { date: "2026-12-02", vehicles: vehiclesForUnavailable(8) },
+  ], "2026-12-02");
+  assert.equal(referenceDays.averageAvailableCount, 82);
+  assert.equal(referenceDays.averagePercent, 90.1);
+  assert.deepEqual(calculateMonthlyFleetAverage(snapshots, "2026-12-01"), {
+    snapshotCount: 1,
+    averageAvailableCount: 90,
+    averagePercent: 98.9,
+  });
+  assert.deepEqual(calculateMonthlyFleetAverage([], "2026-12-01"), {
+    snapshotCount: 0,
+    averageAvailableCount: null,
+    averagePercent: null,
+  });
+  assert.throws(() => calculateMonthlyFleetAverage([], "2026-02-30"), /Data inválida/);
 });
 
 test("operações de estado preservam campos não alterados e respeitam o limite", () => {
