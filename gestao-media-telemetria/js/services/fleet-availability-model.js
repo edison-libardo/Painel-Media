@@ -55,8 +55,9 @@ export const validateFleetSnapshot = (snapshot, expectedDate = snapshot?.date) =
   ];
   const keys = Object.keys(snapshot);
   if (
-    keys.length !== requiredKeys.length
+    (keys.length !== requiredKeys.length && keys.length !== requiredKeys.length + 1)
     || !requiredKeys.every((key) => Object.hasOwn(snapshot, key))
+    || keys.some((key) => !requiredKeys.includes(key) && key !== "updatedBy")
   ) {
     throw new Error("A captura diária da frota tem campos ausentes ou não permitidos.");
   }
@@ -70,6 +71,8 @@ export const validateFleetSnapshot = (snapshot, expectedDate = snapshot?.date) =
     !snapshot.capturedAt || typeof snapshot.capturedAt.toDate !== "function"
     || !snapshot.updatedAt || typeof snapshot.updatedAt.toDate !== "function"
     || typeof snapshot.capturedBy !== "string" || !snapshot.capturedBy
+    || (Object.hasOwn(snapshot, "updatedBy")
+      && (typeof snapshot.updatedBy !== "string" || !snapshot.updatedBy))
   ) throw new Error("A captura diária da frota tem metadados inválidos.");
   const vehicles = validateFleetSnapshotVehicles(snapshot.vehicles);
   return { ...snapshot, vehicles };

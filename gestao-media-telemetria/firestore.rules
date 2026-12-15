@@ -57,13 +57,16 @@ service cloud.firestore {
 
     match /fleetAvailabilitySnapshots/{snapshotId} {
       allow read: if hasAllowedProfile();
-      allow create, update: if isAdmin()
+      allow create: if hasAllowedProfile()
         && snapshotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && snapshotId <= request.time.date()
         && request.resource.data.keys().hasAll([
-          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles', 'updatedAt'
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles',
+          'updatedBy', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
-          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles', 'updatedAt'
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles',
+          'updatedBy', 'updatedAt'
         ])
         && request.resource.data.schemaVersion is int
         && request.resource.data.schemaVersion == 1
@@ -72,6 +75,28 @@ service cloud.firestore {
         && request.resource.data.capturedAt == request.time
         && request.resource.data.updatedAt == request.time
         && request.resource.data.capturedBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.vehicles is list
+        && request.resource.data.vehicles.size() <= 91;
+      allow update: if hasAllowedProfile()
+        && snapshotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && snapshotId <= request.time.date()
+        && request.resource.data.keys().hasAll([
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'schemaVersion', 'date', 'capturedAt', 'capturedBy', 'vehicles',
+          'updatedBy', 'updatedAt'
+        ])
+        && request.resource.data.schemaVersion is int
+        && request.resource.data.schemaVersion == 1
+        && request.resource.data.date == snapshotId
+        && request.resource.data.date == resource.data.date
+        && request.resource.data.capturedAt == resource.data.capturedAt
+        && request.resource.data.capturedBy == resource.data.capturedBy
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.vehicles is list
         && request.resource.data.vehicles.size() <= 91;
       allow delete: if false;

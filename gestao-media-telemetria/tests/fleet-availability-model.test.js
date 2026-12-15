@@ -241,6 +241,11 @@ test("capturas diárias validam schema, data do documento, veículos e duplicata
     vehicles: [vehicle],
   };
   assert.deepEqual(validateFleetSnapshot(snapshot, "2026-12-15").vehicles, [vehicle]);
+  assert.equal(validateFleetSnapshot({
+    ...snapshot,
+    updatedBy: "consultant-uid",
+  }).updatedBy, "consultant-uid");
+  assert.equal(validateFleetSnapshot(snapshot).updatedBy, undefined);
   assert.throws(() => validateFleetSnapshot(snapshot, "2026-12-14"), /não corresponde/);
   assert.throws(() => validateFleetSnapshot({ ...snapshot, schemaVersion: 2 }), /estrutura inválida/);
   assert.throws(() => validateFleetSnapshot({
@@ -248,6 +253,10 @@ test("capturas diárias validam schema, data do documento, veículos e duplicata
     vehicles: [vehicle, vehicle],
   }), /duplicados/);
   assert.throws(() => validateFleetSnapshot({ ...snapshot, unexpected: true }), /campos ausentes/);
+  assert.throws(() => validateFleetSnapshot({
+    ...snapshot,
+    updatedBy: "",
+  }), /metadados inválidos/);
 });
 
 test("média mensal considera somente capturas existentes até a data selecionada", () => {

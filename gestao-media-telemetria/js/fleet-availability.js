@@ -3,6 +3,7 @@ import {
   calculateMonthlyFleetAverage,
   calculateFleetSummary,
   daysInFleetMonth,
+  FLEET_TOTAL,
   formatFleetDate,
   FLEET_REASONS,
   reconcileFleetRowAfterDeleteFailure,
@@ -48,6 +49,7 @@ const elements = {
   listDescription: document.querySelector("#fleet-list-description"),
 };
 const canEdit = document.body.dataset.userRole === "adm";
+const canEditSnapshots = ["adm", "consultor"].includes(document.body.dataset.userRole);
 const rowsById = new Map();
 const confirmedRowsById = new Map();
 const pendingSaves = new Map();
@@ -65,6 +67,7 @@ let period = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let selectedMode = "current";
 let selectedDay = new Date().getDate();
 let monthlySnapshots = [];
+const snapshotDrafts = new Map();
 let selectedSnapshot = null;
 let snapshotsError = "";
 let snapshotsLoading = true;
@@ -120,7 +123,9 @@ const updateSnapshotAvailability = () => {
     || Boolean(snapshotsError)
     || selectedMode === "current"
     || selectedDateISO() > todayISO()
-    || hasPendingFleetChanges()
+    || !canEditSnapshots
+    || !snapshotDrafts.has(selectedDateISO())
+    || !snapshotDrafts.get(selectedDateISO()).dirty
     || snapshotSaveInProgress;
 };
 
@@ -131,11 +136,14 @@ const showSnapshotStatus = (message, isError = false) => {
 
 const updateAddAvailability = () => {
   const editingLiveState = selectedMode === "current";
-  elements.add.disabled = !canEdit
-    || !editingLiveState
+  const canEditSelectedRecords = editingLiveState ? canEdit : canEditSnapshots;
+  elements.add.disabled = !canEditSelectedRecords
     || addInProgress
     || !hasLoadedFleet
-    || !canAddFleetRecord(rowsById.size);
+    || (!editingLiveState && selectedDateISO() > todayISO())
+    || !canAddFleetRecord(editingLiveState
+      ? rowsById.size
+      : (snapshotDrafts.get(selectedDateISO())?.vehicles.length ?? FLEET_TOTAL));
 };
 
 const renderSummary = (records) => {
@@ -263,42 +271,73 @@ const renderPeriodTabs = () => {
   }
 };
 
+const createSnapshotDraft = (date, snapshot) => ({
+  date,
+  vehicles: (snapshot?.vehicles || [...confirmedRowsById.values()])
+    .map((vehicle) => ({ ...vehicle })),
+  baseUpdatedAt: snapshot?.updatedAt || null,
+  dirty: false,
+});
+
+const getSnapshotDraft = (date) => {
+  if (!snapshotDrafts.has(date) && hasLoadedFleet && !snapshotsLoading && !snapshotsError) {
+    const snapshot = monthlySnapshots.find((item) => item.date === date) || null;
+    if (!snapshot && date > todayISO()) return null;
+    snapshotDrafts.set(date, createSnapshotDraft(date, snapshot));
+  }
+  return snapshotDrafts.get(date) || null;
+};
+
+const markSnapshotDraftChanged = (draft) => {
+  draft.dirty = true;
+  renderSummary(draft.vehicles);
+  updateSnapshotAvailability();
+  updateAddAvailability();
+};
+
 const renderView = () => {
   const isCurrent = selectedMode === "current";
   selectedSnapshot = isCurrent
     ? null
     : monthlySnapshots.find((snapshot) => snapshot.date === selectedDateISO()) || null;
+  const draft = isCurrent ? null : getSnapshotDraft(selectedDateISO());
   const displayedRecords = isCurrent
     ? [...rowsById.values()]
-    : selectedSnapshot?.vehicles || [];
+    : draft?.vehicles || [];
   renderPeriodTabs();
   renderSummary(isCurrent
     ? [...confirmedRowsById.values()]
-    : selectedSnapshot ? displayedRecords : null);
-  renderRows(displayedRecords, isCurrent);
+    : draft ? displayedRecords : null);
+  renderRows(displayedRecords, isCurrent, isCurrent ? null : draft);
   renderMonthlyAverage();
   elements.viewDescription.textContent = isCurrent
     ? "Estado vivo da frota. As alterações são sincronizadas automaticamente."
-    : selectedSnapshot
-      ? `Captura de ${selectedDateISO()} · histórico somente para leitura.`
+    : selectedDateISO() > todayISO()
+      ? "Datas futuras são somente visualização e não podem ser editadas ou salvas."
+    : draft
+      ? selectedSnapshot
+        ? `Rascunho de ${selectedDateISO()} · alterações só serão gravadas ao salvar.`
+        : `Rascunho de ${selectedDateISO()} iniciado com a versão confirmada atual da frota.`
       : snapshotsError
         ? `Não foi possível verificar a captura de ${selectedDateISO()}.`
-        : `Nenhuma captura registrada para ${selectedDateISO()}.`;
+        : "Carregando os dados confirmados para iniciar o rascunho.";
   elements.listTitle.textContent = isCurrent
     ? "Veículos indisponíveis"
     : `Veículos indisponíveis · ${selectedDateISO()}`;
   elements.listDescription.textContent = isCurrent
     ? "Qualquer informação de ocorrência identifica um veículo indisponível. Linhas vazias não entram nos totais."
-    : selectedSnapshot
-      ? "Esta captura é somente para leitura. Linhas vazias não entram nos totais."
+    : selectedDateISO() > todayISO() && !selectedSnapshot
+      ? "Não é possível iniciar ou salvar rascunhos em datas futuras."
+    : draft
+      ? "Edite este dia independentemente do estado Atual; use Salvar para confirmar. Linhas vazias não entram nos totais."
       : snapshotsError
         ? "O histórico está indisponível por erro de leitura."
-        : "Sem registro para este dia. Uma captura diária precisa ser criada manualmente.";
-  elements.saveSnapshot.hidden = !canEdit || isCurrent;
+        : "Aguardando a leitura do histórico.";
+  elements.saveSnapshot.hidden = !canEditSnapshots || isCurrent;
   elements.saveSnapshot.textContent = selectedSnapshot
-    ? "Substituir captura deste dia"
+    ? "Salvar alterações deste dia"
     : "Salvar captura deste dia";
-  elements.add.hidden = !canEdit || !isCurrent;
+  elements.add.hidden = isCurrent ? !canEdit : !canEditSnapshots;
   updateAddAvailability();
   updateSnapshotAvailability();
 };
@@ -315,6 +354,9 @@ const loadSnapshotsForPeriod = () => {
     period.getMonth(),
     (snapshots) => {
       monthlySnapshots = snapshots;
+      [...snapshotDrafts.entries()].forEach(([date, draft]) => {
+        if (!draft.dirty) snapshotDrafts.delete(date);
+      });
       snapshotsError = "";
       snapshotsLoading = false;
       showSnapshotStatus("");
@@ -329,7 +371,7 @@ const loadSnapshotsForPeriod = () => {
   );
 };
 
-const createField = (row, field, label, editable, type = "text") => {
+const createField = (row, field, label, editable, type = "text", draft = null) => {
   const input = document.createElement("input");
   input.type = type;
   input.value = row[field] || "";
@@ -338,6 +380,10 @@ const createField = (row, field, label, editable, type = "text") => {
   if (type === "text") input.maxLength = field === "plate" ? 20 : 120;
   input.addEventListener("input", () => {
     row[field] = field === "plate" ? input.value.toUpperCase() : input.value;
+    if (draft) {
+      markSnapshotDraftChanged(draft);
+      return;
+    }
     rowsById.set(row.id, row);
     pendingSaves.set(row.id, row);
     revisions.set(row.id, (revisions.get(row.id) || 0) + 1);
@@ -349,8 +395,12 @@ const createField = (row, field, label, editable, type = "text") => {
   return input;
 };
 
-const recordFieldChange = (row, changes) => {
+const recordFieldChange = (row, changes, draft = null) => {
   Object.assign(row, changes);
+  if (draft) {
+    markSnapshotDraftChanged(draft);
+    return;
+  }
   rowsById.set(row.id, row);
   pendingSaves.set(row.id, row);
   revisions.set(row.id, (revisions.get(row.id) || 0) + 1);
@@ -375,23 +425,30 @@ const updateDuplicateWarnings = () => {
   });
 };
 
-const renderRows = (records = [...rowsById.values()], editable = selectedMode === "current") => {
+const renderRows = (
+  records = [...rowsById.values()],
+  editable = selectedMode === "current",
+  draft = null,
+) => {
+  const canEditRows = editable
+    ? canEdit
+    : Boolean(draft) && canEditSnapshots && draft.date <= todayISO();
   elements.rows.replaceChildren();
   records.forEach((row) => {
     sequence += 1;
     const tr = document.createElement("tr");
     tr.dataset.rowId = row.id;
     const plateCell = document.createElement("td");
-    plateCell.append(createField(row, "plate", "Placa", editable && canEdit));
+    plateCell.append(createField(row, "plate", "Placa", canEditRows, "text", draft));
     const duplicate = document.createElement("span");
     duplicate.className = "fleet-duplicate-warning";
     duplicate.setAttribute("aria-live", "polite");
     plateCell.append(duplicate);
     const driverCell = document.createElement("td");
-    driverCell.append(createField(row, "driver", "Motorista", editable && canEdit));
+    driverCell.append(createField(row, "driver", "Motorista", canEditRows, "text", draft));
     const reasonCell = document.createElement("td");
     const select = document.createElement("select");
-    select.disabled = !editable || !canEdit;
+    select.disabled = !canEditRows;
     select.setAttribute("aria-label", `Motivo do veículo ${sequence}`);
     const placeholder = document.createElement("option");
     placeholder.value = "";
@@ -405,6 +462,10 @@ const renderRows = (records = [...rowsById.values()], editable = selectedMode ==
     });
     select.value = row.reason || "";
     select.addEventListener("change", () => {
+      if (draft) {
+        recordFieldChange(row, { reason: select.value }, draft);
+        return;
+      }
       row.reason = select.value;
       rowsById.set(row.id, row);
       pendingSaves.set(row.id, row);
@@ -419,18 +480,20 @@ const renderRows = (records = [...rowsById.values()], editable = selectedMode ==
       row,
       "occurrenceStartDate",
       "Início de Ocorrência",
-      editable && canEdit,
+      canEditRows,
       "date",
+      draft,
     ));
     const dateCell = document.createElement("td");
     const releaseDate = createField(
       row,
       "releaseDate",
       "Previsão de liberação",
-      editable && canEdit,
+      canEditRows,
       "date",
+      draft,
     );
-    releaseDate.disabled = !editable || !canEdit || row.noReleaseDate;
+    releaseDate.disabled = !canEditRows || row.noReleaseDate;
     const forecastControls = document.createElement("div");
     forecastControls.className = "fleet-forecast-controls";
     forecastControls.append(releaseDate);
@@ -439,16 +502,16 @@ const renderRows = (records = [...rowsById.values()], editable = selectedMode ==
     const noReleaseCheckbox = document.createElement("input");
     noReleaseCheckbox.type = "checkbox";
     noReleaseCheckbox.checked = row.noReleaseDate;
-    noReleaseCheckbox.disabled = !editable || !canEdit;
+    noReleaseCheckbox.disabled = !canEditRows;
     noReleaseCheckbox.setAttribute("aria-label", `Sem Previsão do veículo ${sequence}`);
     noReleaseCheckbox.addEventListener("change", () => {
       const noReleaseDate = noReleaseCheckbox.checked;
       if (noReleaseDate) releaseDate.value = "";
-      releaseDate.disabled = !editable || !canEdit || noReleaseDate;
+      releaseDate.disabled = !canEditRows || noReleaseDate;
       recordFieldChange(row, {
         noReleaseDate,
         ...(noReleaseDate ? { releaseDate: "" } : {}),
-      });
+      }, draft);
     });
     const noReleaseText = document.createElement("span");
     noReleaseText.textContent = "Sem Previsão";
@@ -456,19 +519,21 @@ const renderRows = (records = [...rowsById.values()], editable = selectedMode ==
     forecastControls.append(noReleaseLabel);
     dateCell.append(forecastControls);
     const actionCell = document.createElement("td");
-    if (editable && canEdit) {
+    if (canEditRows) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "fleet-remove-button";
       remove.textContent = "Remover";
       remove.setAttribute("aria-label", `Remover veículo ${sequence}`);
-      remove.addEventListener("click", () => deleteRow(row.id));
+      remove.addEventListener("click", () => draft
+        ? deleteSnapshotDraftRow(draft, row.id)
+        : deleteRow(row.id));
       actionCell.append(remove);
     }
     tr.append(plateCell, driverCell, reasonCell, occurrenceCell, dateCell, actionCell);
     elements.rows.append(tr);
   });
-  elements.empty.textContent = editable
+  elements.empty.textContent = canEditRows
     ? "Nenhum veículo indisponível informado."
     : selectedSnapshot
       ? "Nenhum veículo indisponível informado nesta captura."
@@ -478,6 +543,12 @@ const renderRows = (records = [...rowsById.values()], editable = selectedMode ==
   elements.empty.hidden = records.length > 0;
   updateAddAvailability();
   if (editable) updateDuplicateWarnings();
+};
+
+const deleteSnapshotDraftRow = (draft, id) => {
+  draft.vehicles = draft.vehicles.filter((vehicle) => vehicle.id !== id);
+  markSnapshotDraftChanged(draft);
+  renderView();
 };
 
 const scheduleQueuedSave = (id) => {
@@ -569,7 +640,29 @@ const deleteRow = async (id) => {
 };
 
 elements.add.addEventListener("click", async () => {
-  if (!canEdit || selectedMode !== "current") return;
+  if (selectedMode !== "current") {
+    if (!canEditSnapshots) return;
+    const draft = getSnapshotDraft(selectedDateISO());
+    if (!draft || !canAddFleetRecord(draft.vehicles.length)) {
+      setStatus("Limite de 91 registros da frota atingido.", true);
+      updateAddAvailability();
+      return;
+    }
+    draft.vehicles.push({
+      id: crypto.randomUUID(),
+      plate: "",
+      driver: "",
+      reason: "",
+      releaseDate: "",
+      occurrenceStartDate: "",
+      noReleaseDate: false,
+    });
+    markSnapshotDraftChanged(draft);
+    renderView();
+    showSnapshotStatus("Linha adicionada ao rascunho. Salve o dia para confirmar.");
+    return;
+  }
+  if (!canEdit) return;
   if (!hasLoadedFleet) {
     setStatus("Aguarde a leitura inicial da frota antes de adicionar registros.", true);
     return;
@@ -621,30 +714,37 @@ elements.nextMonth.addEventListener("click", () => {
 
 elements.saveSnapshot.addEventListener("click", async () => {
   const date = selectedDateISO();
-  if (!canEdit || selectedMode === "current" || date > todayISO()) {
-    showSnapshotStatus("Não é possível salvar uma captura para uma data futura.", true);
+  const draft = snapshotDrafts.get(date);
+  if (!canEditSnapshots || selectedMode === "current" || date > todayISO()) {
+    showSnapshotStatus("Não é possível salvar este dia; datas futuras são bloqueadas.", true);
     return;
   }
-  if (hasPendingFleetChanges()) {
-    showSnapshotStatus("Aguarde a sincronização das alterações da frota antes de salvar a captura.", true);
-    updateSnapshotAvailability();
+  if (!draft || !draft.dirty) {
+    showSnapshotStatus("Não há alterações neste rascunho para salvar.");
     return;
   }
   if (snapshotSaveInProgress) return;
-  const replacing = monthlySnapshots.some((snapshot) => snapshot.date === date);
-  const prompt = replacing
-    ? `Já existe uma captura para ${date}. Deseja substituí-la pela versão confirmada atual da frota?`
-    : `Salvar uma cópia completa do estado confirmado da frota para ${date}?`;
-  if (!window.confirm(prompt)) return;
-
   snapshotSaveInProgress = true;
   updateSnapshotAvailability();
-  showSnapshotStatus("Salvando captura diária…");
+  showSnapshotStatus(`Salvando alterações de ${date}…`);
   try {
-    await saveFleetSnapshot(date, replacing);
-    showSnapshotStatus(`Captura de ${date} salva com sucesso.`);
+    const savedSnapshot = await saveFleetSnapshot(
+      date,
+      draft.vehicles,
+      draft.baseUpdatedAt,
+    );
+    monthlySnapshots = [
+      ...monthlySnapshots.filter((snapshot) => snapshot.date !== date),
+      savedSnapshot,
+    ].sort((left, right) => left.date.localeCompare(right.date));
+    snapshotDrafts.delete(date);
+    showSnapshotStatus(`Alterações de ${date} salvas por você.`);
+    renderView();
   } catch (error) {
-    showSnapshotStatus(`Erro ao salvar captura diária: ${error.message || "falha desconhecida"}`, true);
+    const message = error.code === "fleet/snapshot-conflict"
+      ? error.message
+      : `Erro ao salvar alterações do dia: ${error.message || "falha desconhecida"}`;
+    showSnapshotStatus(message, true);
   } finally {
     snapshotSaveInProgress = false;
     updateSnapshotAvailability();
