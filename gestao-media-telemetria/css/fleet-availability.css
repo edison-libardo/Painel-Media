@@ -98,12 +98,13 @@
   outline-offset: 3px;
 }
 
+.fleet-popover-row {
+  display: flex;
+  justify-content: flex-end;
+}
 .fleet-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% - 8px);
-  right: 12px;
   width: min(370px, calc(100vw - 48px));
+  margin-bottom: 20px;
   padding: 16px;
   border: 1px solid var(--theme-border);
   border-radius: 10px;
@@ -212,5 +213,4 @@
   .fleet-list-heading { align-items: stretch; flex-direction: column; }
   .fleet-add-button { align-self: flex-start; }
   .fleet-table { min-width: 970px; }
-  .fleet-popover { right: 6px; }
 }
