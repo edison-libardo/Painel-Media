@@ -184,8 +184,9 @@
   min-height: 16px;
   margin: 0;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--theme-text-secondary);
+  border-radius: 3px;
+  background-color: var(--theme-surface);
   accent-color: var(--color-accent);
 }
 .fleet-no-release input:disabled { cursor: not-allowed; }
