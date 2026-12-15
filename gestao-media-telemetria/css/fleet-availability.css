@@ -66,44 +66,36 @@
 }
 .fleet-card-available { border-top: 4px solid #16a34a; }
 .fleet-card-unavailable { border-top: 4px solid #dc2626; }
-.fleet-card-trigger {
+.fleet-card-content {
   display: flex;
   width: 100%;
   min-height: 146px;
   flex-direction: column;
   align-items: flex-start;
   padding: 20px;
-  border: 0;
   border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 .fleet-card:not(.fleet-card-unavailable) { display: flex; flex-direction: column; align-items: flex-start; padding: 20px; }
 .fleet-card-label { color: var(--theme-text-secondary); font-size: .84rem; font-weight: 650; }
 .fleet-card strong { margin: 7px 0 1px; color: var(--theme-text); font-size: 2rem; line-height: 1.15; }
 .fleet-card > span:last-child,
-.fleet-card-trigger > span:last-child { color: var(--theme-text-secondary); font-size: .8rem; }
+.fleet-card-content > span:last-child { color: var(--theme-text-secondary); font-size: .8rem; }
 .fleet-card-available strong { color: #15803d; }
 .fleet-card-unavailable .fleet-card-label,
 .fleet-card-unavailable strong { color: #b91c1c; }
 :root[data-theme="dark"] .fleet-card-available strong { color: #78d6a5; }
 :root[data-theme="dark"] .fleet-card-unavailable .fleet-card-label,
 :root[data-theme="dark"] .fleet-card-unavailable strong { color: #ff9a9e; }
-.fleet-card-trigger:focus-visible,
 .fleet-add-button:focus-visible,
 .fleet-remove-button:focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 3px;
 }
 
-.fleet-popover-row {
-  display: flex;
-  justify-content: flex-end;
-}
 .fleet-popover {
-  width: min(370px, calc(100vw - 48px));
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 238px;
   margin-bottom: 20px;
   padding: 16px;
   border: 1px solid var(--theme-border);
@@ -208,7 +200,7 @@
   .fleet-summary { gap: 10px; }
   .fleet-card { min-height: 128px; }
   .fleet-card:not(.fleet-card-unavailable) { padding: 15px; }
-  .fleet-card-trigger { min-height: 124px; padding: 15px; }
+  .fleet-card-content { min-height: 124px; padding: 15px; }
   .fleet-card strong { font-size: 1.65rem; }
   .fleet-list-heading { align-items: stretch; flex-direction: column; }
   .fleet-add-button { align-self: flex-start; }

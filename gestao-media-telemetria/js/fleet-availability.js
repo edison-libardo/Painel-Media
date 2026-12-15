@@ -28,8 +28,6 @@ const elements = {
   availablePercent: document.querySelector("#available-percent"),
   unavailableCount: document.querySelector("#unavailable-count"),
   unavailablePercent: document.querySelector("#unavailable-percent"),
-  categoryToggle: document.querySelector("#category-toggle"),
-  categoryPopover: document.querySelector("#category-popover"),
   categoryChart: document.querySelector("#category-chart"),
 };
 const canEdit = document.body.dataset.userRole === "adm";
@@ -366,26 +364,6 @@ elements.add.addEventListener("click", async () => {
   } finally {
     addInProgress = false;
     updateAddAvailability();
-  }
-});
-
-elements.categoryToggle.addEventListener("click", () => {
-  const open = elements.categoryToggle.getAttribute("aria-expanded") !== "true";
-  elements.categoryToggle.setAttribute("aria-expanded", String(open));
-  elements.categoryPopover.hidden = !open;
-});
-
-document.addEventListener("click", (event) => {
-  if (!elements.categoryToggle.contains(event.target) && !elements.categoryPopover.contains(event.target)) {
-    elements.categoryToggle.setAttribute("aria-expanded", "false");
-    elements.categoryPopover.hidden = true;
-  }
-});
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !elements.categoryPopover.hidden) {
-    elements.categoryPopover.hidden = true;
-    elements.categoryToggle.setAttribute("aria-expanded", "false");
-    elements.categoryToggle.focus();
   }
 });
 
