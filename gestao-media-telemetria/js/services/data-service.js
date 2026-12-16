@@ -1,6 +1,12 @@
 import { restoreSharedValue, saveSharedValue } from "./shared-storage.js";
 import { getCurrentRole } from "./auth-service.js";
 import { readPdfPages } from "./pdf-service.js";
+import {
+  isRegisteredPlate,
+  validatePlate,
+  validatePlateRecords,
+  validatePlateRecordsBeforeWrite,
+} from "./plate-registry.js";
 
 export const STORAGE_KEY = "libardo-logistics-dashboard-v1";
 const BACKUP_FORMAT = "libardo-logistics-backup";
@@ -152,8 +158,15 @@ export const readState = () => {
   const telemetry = withoutExcludedPlates(originalTelemetry);
   if (fuel.length !== originalFuel.length || telemetry.length !== originalTelemetry.length) {
     const normalizedState = { ...state, fuel, telemetry };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedState));
-    saveSharedValue(STORAGE_KEY, normalizedState);
+    const records = [...fuel, ...telemetry];
+    const canRewrite = records.every((record) =>
+      record && typeof record === "object"
+      && (!String(record.plate ?? "").trim() || isRegisteredPlate(record.plate)));
+    if (canRewrite) {
+      validatePlateRecords([...fuel, ...telemetry]);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedState));
+      saveSharedValue(STORAGE_KEY, normalizedState);
+    }
   }
   return { ...state, fuel, telemetry };
 };
@@ -163,6 +176,7 @@ const dispatchBackupStatus = (message, isError = false) => {
   }));
 };
 export const downloadStateBackup = (state) => {
+  validatePlateRecords([...state.fuel, ...state.telemetry]);
   const backup = {
     format: BACKUP_FORMAT,
     version: 1,
@@ -198,6 +212,7 @@ export const readBackupFile = async (file) => {
       !record || typeof record !== "object" || Array.isArray(record))) {
     throw new Error("O arquivo selecionado não é um backup válido do painel Libardo.");
   }
+  validatePlateRecords([...state.fuel, ...state.telemetry]);
   return {
     ...state,
     fuel: withoutExcludedPlates(state.fuel),
@@ -206,13 +221,19 @@ export const readBackupFile = async (file) => {
 };
 export const saveState = (state) => {
   if (getCurrentRole() !== "adm") throw new Error("Somente administradores podem alterar os dados do painel.");
+  validatePlateRecords([...state.fuel, ...state.telemetry]);
   const normalizedState = {
     ...state,
     fuel: withoutExcludedPlates(state.fuel),
     telemetry: withoutExcludedPlates(state.telemetry),
   };
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedState));
-  saveSharedValue(STORAGE_KEY, normalizedState);
+  validatePlateRecordsBeforeWrite(
+    [...normalizedState.fuel, ...normalizedState.telemetry],
+    () => {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedState));
+      saveSharedValue(STORAGE_KEY, normalizedState);
+    },
+  );
 };
 export const saveRecordEdit = (state, record, field, rawValue) => {
   const fieldMap = {
@@ -239,6 +260,7 @@ export const saveRecordEdit = (state, record, field, rawValue) => {
   if (field === "plate") {
     value = String(rawValue ?? "").trim().toUpperCase();
     if (value && !/^[A-Z0-9-]{5,10}$/.test(value)) throw new Error("Informe uma placa válida (5 a 10 letras, números ou hífen).");
+    validatePlate(value);
   } else if (field === "vehicle") {
     const types = ["ACELLO", "TRUCK", "BITRUCK", "CARRETA"];
     value = String(rawValue ?? "").trim().toUpperCase();
@@ -767,7 +789,10 @@ export const parseDataset = (rows, kind) => {
     return record;
   }).filter((record) => record.plate || record.driverId || record.driver);
   if (!records.length) throw new Error("Os cabeçalhos foram identificados, mas não há registros com placa, CPF/Matrícula ou motorista.");
-  if (kind !== "telemetry") return records;
+  if (kind !== "telemetry") {
+    validatePlateRecords(records);
+    return records;
+  }
 
   const telemetryRecords = [];
   const indexesByIdentity = new Map();
@@ -802,6 +827,7 @@ export const parseDataset = (rows, kind) => {
     if (hasPrizeExclusionMarker(record.driver)) prizeExcludedIndexes.add(index);
     if (prizeExcludedIndexes.has(index)) telemetryRecords[index].award = null;
   });
+  validatePlateRecords(telemetryRecords);
   return telemetryRecords;
 };
 

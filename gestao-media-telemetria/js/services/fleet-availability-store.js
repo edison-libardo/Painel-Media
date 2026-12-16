@@ -11,6 +11,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { auth, db } from "./firebase-client.js";
 import {
+  validatePlate,
+  validatePlateRecords,
+  validatePlateRecordsBeforeWrite,
+} from "./plate-registry.js";
+import {
   addFleetRecord,
   removeFleetRecord,
   normalizeFleetRecord,
@@ -63,11 +68,11 @@ const commitFleetMutation = (mutate) => runTransaction(db, async (transaction) =
     throw new Error(`A frota não pode conter mais de ${FLEET_TOTAL} registros.`);
   }
   nextVehicles.forEach(validateFleetRecord);
-  transaction.set(stateReference, {
+  validatePlateRecordsBeforeWrite(nextVehicles, () => transaction.set(stateReference, {
     schemaVersion: 1,
     vehicles: nextVehicles,
     updatedAt: serverTimestamp(),
-  });
+  }));
 });
 
 export const subscribeToFleetAvailability = (onValue, onError) =>
@@ -80,6 +85,7 @@ export const subscribeToFleetAvailability = (onValue, onError) =>
   }, onError);
 
 export const createFleetVehicle = async (record) => {
+  validatePlate(record.plate);
   const vehicle = validateFleetRecord({
     id: doc(collection(db, "fleetAvailability")).id,
     plate: record.plate || "",
@@ -99,8 +105,10 @@ export const createFleetVehicle = async (record) => {
   return vehicle.id;
 };
 
-export const updateFleetVehicle = (id, changes) =>
-  commitFleetMutation((vehicles) => updateFleetRecord(vehicles, id, changes));
+export const updateFleetVehicle = (id, changes) => {
+  if (Object.hasOwn(changes, "plate")) validatePlate(changes.plate);
+  return commitFleetMutation((vehicles) => updateFleetRecord(vehicles, id, changes));
+};
 
 export const removeFleetVehicle = (id) =>
   commitFleetMutation((vehicles) => removeFleetRecord(vehicles, id));
@@ -157,6 +165,7 @@ export const saveFleetSnapshot = async (date, vehicles, expectedUpdatedAt = null
     const existingData = existing.exists()
       ? validateFleetSnapshot(existing.data(), reference.id)
       : null;
+    validatePlateRecords(normalizedVehicles);
     if (existingData) {
       if (!expectedUpdatedAt || !timestampsMatch(existingData.updatedAt, expectedUpdatedAt)) {
         throw snapshotConflict();

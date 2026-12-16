@@ -1,5 +1,6 @@
 import { restoreSharedValue, saveSharedValue } from "./shared-storage.js";
 import { getCurrentRole } from "./auth-service.js";
+import { validatePlateRecords } from "./plate-registry.js";
 
 export const HISTORY_STORAGE_KEY = "libardo-logistics-monthly-history-v1";
 export const ACTIVE_HISTORY_ID_KEY = "libardo-logistics-active-history-v1";
@@ -24,6 +25,8 @@ const readHistory = () => {
 
 const writeHistory = async (history) => {
   if (getCurrentRole() !== "adm") throw new Error("Somente administradores podem alterar os históricos.");
+  history.forEach((record) =>
+    validatePlateRecords([...record.data.fuel, ...record.data.telemetry]));
   const saved = await saveSharedValue(HISTORY_STORAGE_KEY, history);
   if (!saved) throw new Error("Falha ao sincronizar o hist\u00f3rico com o Firebase.");
   localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
@@ -42,6 +45,7 @@ export const saveHistoryRecord = async (name, state) => {
   if (!state.fuel.length && !state.telemetry.length) {
     throw new Error("Importe os dados do mês antes de salvar o histórico.");
   }
+  validatePlateRecords([...state.fuel, ...state.telemetry]);
   const history = readHistory();
   const record = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
@@ -80,6 +84,7 @@ export const updateHistoryRecordData = async (id, state) => {
   const history = readHistory();
   const record = history.find((item) => item.id === id);
   if (!record) throw new Error("O histórico selecionado não foi encontrado.");
+  validatePlateRecords([...state.fuel, ...state.telemetry]);
   record.data = JSON.parse(JSON.stringify(state));
   record.updatedAt = new Date().toISOString();
   await writeHistory(history);

@@ -1,10 +1,13 @@
 import { requireUser, logout } from "./services/auth-service.js";
 import { initializeSharedStorage } from "./services/shared-storage.js";
+import * as plateRegistry from "./services/plate-registry.js";
 import {
   ACTIVE_HISTORY_DRAFT_PREFIX,
   ACTIVE_HISTORY_EDIT_KEY,
   ACTIVE_HISTORY_ID_KEY,
 } from "./services/history-service.js";
+
+window.PainelPlateRegistry = plateRegistry;
 
 const pageScripts = {
   "index.html": () => import("./dashboard.js"),

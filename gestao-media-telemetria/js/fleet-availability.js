@@ -24,6 +24,124 @@ import {
   createDebouncer,
   FLEET_SAVE_DEBOUNCE_MS,
 } from "./services/fleet-save-debounce.js";
+import { searchRegisteredPlates } from "./services/plate-registry.js";
+
+const plateOptionsId = "registered-plate-options";
+const plateOptionsPopup = document.createElement("div");
+const plateOptionsList = document.createElement("ul");
+const plateOptionsEmpty = document.createElement("p");
+plateOptionsPopup.className = "fleet-plate-popup";
+plateOptionsPopup.hidden = true;
+plateOptionsList.id = plateOptionsId;
+plateOptionsList.className = "fleet-plate-options";
+plateOptionsList.setAttribute("role", "listbox");
+plateOptionsEmpty.className = "fleet-plate-empty";
+plateOptionsEmpty.setAttribute("role", "status");
+plateOptionsEmpty.textContent = "Nenhuma placa cadastrada encontrada.";
+plateOptionsEmpty.hidden = true;
+plateOptionsPopup.append(plateOptionsList, plateOptionsEmpty);
+document.body.append(plateOptionsPopup);
+
+let activePlateInput = null;
+let matchingPlates = [];
+let activePlateIndex = -1;
+
+const positionPlateOptions = () => {
+  if (!activePlateInput || plateOptionsPopup.hidden) return;
+  const bounds = activePlateInput.getBoundingClientRect();
+  const width = Math.min(Math.max(bounds.width, 180), window.innerWidth - 16);
+  const left = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8));
+  const availableBelow = window.innerHeight - bounds.bottom - 8;
+  const availableAbove = bounds.top - 8;
+  const expectedHeight = Math.min(
+    Math.max(plateOptionsList.scrollHeight + 8, plateOptionsEmpty.hidden ? 0 : 44),
+    248,
+  );
+  const openAbove = availableBelow < expectedHeight && availableAbove > availableBelow;
+  const availableSpace = openAbove ? availableAbove : availableBelow;
+  const popupHeight = Math.max(40, Math.min(expectedHeight, Math.max(40, availableSpace)));
+  const top = openAbove
+    ? bounds.top - popupHeight - 4
+    : bounds.bottom + 4;
+
+  plateOptionsPopup.style.width = `${width}px`;
+  plateOptionsPopup.style.left = `${left}px`;
+  plateOptionsPopup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - popupHeight - 8))}px`;
+  plateOptionsPopup.style.maxHeight = `${popupHeight}px`;
+  plateOptionsList.style.maxHeight = `${Math.max(0, popupHeight - 8)}px`;
+};
+
+const hidePlateOptions = () => {
+  if (activePlateInput) {
+    activePlateInput.setAttribute("aria-expanded", "false");
+    activePlateInput.removeAttribute("aria-activedescendant");
+  }
+  activePlateInput = null;
+  matchingPlates = [];
+  activePlateIndex = -1;
+  plateOptionsPopup.hidden = true;
+};
+
+const setActivePlateOption = (index) => {
+  activePlateIndex = index;
+  [...plateOptionsList.children].forEach((option, optionIndex) => {
+    const isActive = optionIndex === activePlateIndex;
+    option.setAttribute("aria-selected", String(isActive));
+    if (isActive) activePlateInput.setAttribute("aria-activedescendant", option.id);
+  });
+  if (activePlateIndex < 0) activePlateInput.removeAttribute("aria-activedescendant");
+  plateOptionsList.children[activePlateIndex]?.scrollIntoView({ block: "nearest" });
+};
+
+const selectPlateOption = (input, plate) => {
+  input.value = plate;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus({ preventScroll: true });
+  hidePlateOptions();
+};
+
+const showPlateOptions = (input) => {
+  if (input.disabled) return;
+  activePlateInput = input;
+  input.removeAttribute("aria-activedescendant");
+  matchingPlates = searchRegisteredPlates(input.value);
+  activePlateIndex = -1;
+  plateOptionsList.replaceChildren();
+  matchingPlates.forEach((plate, index) => {
+    const option = document.createElement("li");
+    option.id = `${plateOptionsId}-${index}`;
+    option.className = "fleet-plate-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    option.textContent = plate;
+    option.addEventListener("mousedown", (event) => event.preventDefault());
+    option.addEventListener("mousemove", () => setActivePlateOption(index));
+    option.addEventListener("click", () => selectPlateOption(input, plate));
+    plateOptionsList.append(option);
+  });
+  plateOptionsList.hidden = matchingPlates.length === 0;
+  plateOptionsEmpty.hidden = matchingPlates.length > 0;
+  plateOptionsPopup.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  positionPlateOptions();
+};
+
+const movePlateOption = (input, direction) => {
+  if (plateOptionsPopup.hidden) showPlateOptions(input);
+  if (!matchingPlates.length) return;
+  const nextIndex = activePlateIndex < 0
+    ? direction > 0 ? 0 : matchingPlates.length - 1
+    : activePlateIndex + direction;
+  setActivePlateOption((nextIndex + matchingPlates.length) % matchingPlates.length);
+};
+
+window.addEventListener("resize", positionPlateOptions);
+window.addEventListener("scroll", positionPlateOptions, true);
+document.addEventListener("pointerdown", (event) => {
+  if (event.target !== activePlateInput && !plateOptionsPopup.contains(event.target)) {
+    hidePlateOptions();
+  }
+});
 
 const elements = {
   status: document.querySelector("#fleet-status"),
@@ -377,8 +495,39 @@ const createField = (row, field, label, editable, type = "text", draft = null) =
   input.value = row[field] || "";
   input.disabled = !editable;
   input.setAttribute("aria-label", `${label} do veículo ${sequence}`);
+  if (field === "plate") {
+    input.type = "search";
+    input.classList.add("fleet-plate-filter");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", plateOptionsId);
+    input.setAttribute("aria-expanded", "false");
+    input.autocomplete = "off";
+    input.placeholder = "Buscar placa...";
+    input.spellcheck = false;
+    input.addEventListener("focus", () => showPlateOptions(input));
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        movePlateOption(input, event.key === "ArrowDown" ? 1 : -1);
+      } else if (event.key === "Enter" && activePlateIndex >= 0) {
+        event.preventDefault();
+        selectPlateOption(input, matchingPlates[activePlateIndex]);
+      } else if (event.key === "Escape") {
+        hidePlateOptions();
+      }
+    });
+    input.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        if (document.activeElement !== input && !plateOptionsPopup.contains(document.activeElement)) {
+          hidePlateOptions();
+        }
+      }, 120);
+    });
+  }
   if (type === "text") input.maxLength = field === "plate" ? 20 : 120;
   input.addEventListener("input", () => {
+    if (field === "plate") showPlateOptions(input);
     row[field] = field === "plate" ? input.value.toUpperCase() : input.value;
     if (draft) {
       markSnapshotDraftChanged(draft);
@@ -433,6 +582,7 @@ const renderRows = (
   const canEditRows = editable
     ? canEdit
     : Boolean(draft) && canEditSnapshots && draft.date <= todayISO();
+  hidePlateOptions();
   elements.rows.replaceChildren();
   records.forEach((row) => {
     sequence += 1;

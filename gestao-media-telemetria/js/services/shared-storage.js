@@ -1,5 +1,6 @@
 import { auth, db } from "./firebase-client.js";
 import { getCurrentRole } from "./auth-service.js";
+import { validatePlateRecords } from "./plate-registry.js";
 import {
   collection,
   doc,
@@ -79,6 +80,7 @@ const saveDashboard = async (value, metadata) => {
   if (!value || !Array.isArray(value.fuel) || !Array.isArray(value.telemetry)) {
     throw new Error("Os dados do painel est\u00e3o em formato inv\u00e1lido.");
   }
+  validatePlateRecords([...value.fuel, ...value.telemetry]);
   const existing = await getDocs(dashboardRef);
   const { fuel, telemetry, ...valueMetadata } = value;
   const documents = [
@@ -163,6 +165,23 @@ export const saveSharedValue = (key, value) => {
     return Promise.resolve(false);
   }
 
+  try {
+    if (key === DASHBOARD_KEY) {
+      if (!value || !Array.isArray(value.fuel) || !Array.isArray(value.telemetry)) {
+        throw new Error("Os dados do painel est\u00e3o em formato inv\u00e1lido.");
+      }
+      validatePlateRecords([...value.fuel, ...value.telemetry]);
+    } else if (key === HISTORY_KEY) {
+      if (!Array.isArray(value)) throw new Error("O histórico salvo está em formato inválido.");
+      value.forEach((record) =>
+        validatePlateRecords([...record.data.fuel, ...record.data.telemetry]));
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "falha inesperada na validação dos dados.";
+    dispatchStorageStatus(`N\u00e3o foi poss\u00edvel sincronizar os dados: ${message}`, true);
+    return Promise.resolve(false);
+  }
+
   const metadata = {
     updatedAt: serverTimestamp(),
     updatedBy: auth.currentUser.uid,
@@ -183,6 +202,8 @@ export const saveSharedValue = (key, value) => {
 };
 
 const saveHistory = async (records, metadata) => {
+  records.forEach((record) =>
+    validatePlateRecords([...record.data.fuel, ...record.data.telemetry]));
   const existing = await getDocs(historyRef);
   const recordIds = new Set(records.map((record) => record.id));
   const batch = writeBatch(db);
@@ -293,6 +314,9 @@ export const importSharedData = async (dashboard, history) => {
     || !Array.isArray(record.data.fuel) || !Array.isArray(record.data.telemetry))) {
     throw new Error("O arquivo de históricos está inválido.");
   }
+  validatePlateRecords([...dashboard.fuel, ...dashboard.telemetry]);
+  history.forEach((record) =>
+    validatePlateRecords([...record.data.fuel, ...record.data.telemetry]));
   await withWriteLock(async () => Promise.all([
     saveDashboard(dashboard, {
       updatedAt: serverTimestamp(),

@@ -1,3 +1,34 @@
+const plateRegistry = await new Promise((resolve, reject) => {
+  const findRegistry = () => {
+    try {
+      return window.parent.PainelPlateRegistry || window.PainelPlateRegistry;
+    } catch (error) {
+      return null;
+    }
+  };
+  const existing = findRegistry();
+  if (existing) {
+    resolve(existing);
+    return;
+  }
+  const startedAt = Date.now();
+  const wait = () => {
+    const registry = findRegistry();
+    if (registry) {
+      resolve(registry);
+    } else if (Date.now() - startedAt > 5000) {
+      reject(new Error("O cadastro central de placas não foi carregado."));
+    } else {
+      window.setTimeout(wait, 25);
+    }
+  };
+  wait();
+});
+const {
+  collectPlateValidationError,
+  validateAnalysisPlateSources,
+} = plateRegistry;
+
 "use strict";
 
 (() => {
@@ -5,6 +36,10 @@
   const detailedModel = window.PainelDetalhado;
   const STORAGE_KEY = "painel-cnpj:analysis:v1";
   const UI_STORAGE_KEY = "painel-cnpj:ui:v1";
+
+  function validateAnalysisPlates(transactions, locations) {
+    validateAnalysisPlateSources({ transactions, locations });
+  }
 
   function readUiState() {
     try {
@@ -350,6 +385,19 @@
   function saveAnalysisFile(kind, fileName, text) {
     const snapshot = readSavedAnalysis();
     snapshot.files[kind] = { fileName, text };
+    const transactions = snapshot.files.transactions
+      ? parseTransactionFile(snapshot.files.transactions.text)
+      : [];
+    const locations = snapshot.files.analytic
+      ? parseAnalyticFile(snapshot.files.analytic.text)
+      : createEmptyLocations();
+    const savedAssinando = snapshot.files.assinando
+      ? restoreAssinandoFile(snapshot.files.assinando)
+      : null;
+    const merged = savedAssinando
+      ? window.PainelAssinando.mergeAssinandoDataset(transactions, locations, savedAssinando)
+      : { transactions, locations };
+    validateAnalysisPlates(merged.transactions, merged.locations);
     delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
@@ -384,6 +432,15 @@
       records: records.map(({ source, sourceColumns, line }) => ({ source, sourceColumns, line })),
       stationLocations,
     };
+    const dataset = restoreAssinandoFile(snapshot.files.assinando);
+    const transactions = snapshot.files.transactions
+      ? parseTransactionFile(snapshot.files.transactions.text)
+      : [];
+    const locations = snapshot.files.analytic
+      ? parseAnalyticFile(snapshot.files.analytic.text)
+      : createEmptyLocations();
+    const merged = window.PainelAssinando.mergeAssinandoDataset(transactions, locations, dataset);
+    validateAnalysisPlates(merged.transactions, merged.locations);
     delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
@@ -1071,28 +1128,35 @@
         try {
           const snapshot = readSavedAnalysis();
           const restoreErrors = [];
-          setAssinandoSummary(null);
-          setAssinandoFile("");
           let restoredTransactions = null;
           let restoredLocations = null;
           let restoredDashboardTransactions = null;
           let restoredDashboardLocations = null;
+          let restoredTransactionFile = "";
+          let restoredAnalyticFile = "";
+          let restoredAssinandoFile = "";
+          let restoredAssinandoSummary = null;
           for (const kind of ["transactions", "analytic"]) {
             const savedFile = snapshot.files[kind];
             if (!savedFile) continue;
-            try {
-              if (kind === "transactions") {
-                restoredTransactions = parseTransactionFile(savedFile.text);
-                setTransactionFile(savedFile.fileName);
-              } else {
-                restoredLocations = parseAnalyticFile(savedFile.text);
-                setAnalyticFile(savedFile.fileName);
+            if (kind === "transactions") {
+              let transactions;
+              if (collectPlateValidationError(restoreErrors, () => {
+                transactions = parseTransactionFile(savedFile.text);
+                validateAnalysisPlateSources({ transactions });
+              }, "Não foi possível restaurar o CSV de transações: ")) {
+                restoredTransactions = transactions;
+                restoredTransactionFile = savedFile.fileName;
               }
-            } catch (error) {
-              const name = kind === "transactions" ? "transações" : "analítico";
-              restoreErrors.push(
-                `Não foi possível restaurar o CSV de ${name}: ${error instanceof Error ? error.message : "arquivo inválido."}`,
-              );
+            } else {
+              let locations;
+              if (collectPlateValidationError(restoreErrors, () => {
+                locations = parseAnalyticFile(savedFile.text);
+                validateAnalysisPlateSources({ locations });
+              }, "Não foi possível restaurar o CSV analítico: ")) {
+                restoredLocations = locations;
+                restoredAnalyticFile = savedFile.fileName;
+              }
             }
           }
           restoredDashboardTransactions = restoredTransactions;
@@ -1108,14 +1172,23 @@
               );
               restoredDashboardTransactions = merged.transactions;
               restoredDashboardLocations = merged.locations;
-              setAssinandoFile(savedAssinando.fileName);
-              setAssinandoSummary(dataset.summary);
+              validateAnalysisPlates(merged.transactions, merged.locations);
+              restoredAssinandoFile = savedAssinando.fileName;
+              restoredAssinandoSummary = dataset.summary;
             } catch (error) {
               restoreErrors.push(
                 `Não foi possível restaurar o CSV Assinando: ${error instanceof Error ? error.message : "arquivo inválido."}`,
               );
             }
           }
+          if (restoreErrors.length) {
+            if (!cancelled) setErrors(restoreErrors);
+            return;
+          }
+          setAssinandoSummary(restoredAssinandoSummary);
+          setAssinandoFile(restoredAssinandoFile);
+          setTransactionFile(restoredTransactionFile);
+          setAnalyticFile(restoredAnalyticFile);
           setLegacyTransactions(restoredTransactions);
           setLegacyLocations(restoredLocations);
           setTransactions(restoredDashboardTransactions);
@@ -1308,6 +1381,7 @@
         ? parseAnalyticFile(snapshot.files.analytic.text)
         : legacyLocations ?? createEmptyLocations();
       const merged = window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, dataset);
+      validateAnalysisPlates(merged.transactions, merged.locations);
       saveAssinandoFile(fileName, dataset.records, stationLocations);
       setTransactions(merged.transactions);
       setLocations(merged.locations);
@@ -1416,6 +1490,7 @@
         const merged = assinandoDataset
           ? window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, assinandoDataset)
           : { transactions: baseTransactions, locations: baseLocations };
+        validateAnalysisPlates(merged.transactions, merged.locations);
 
         try {
           saveAnalysisFile(kind, file.name, text);

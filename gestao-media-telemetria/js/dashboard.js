@@ -23,6 +23,7 @@ import {
   updateHistoryRecordData,
 } from "./services/history-service.js";
 import { removeHistorySampleRows } from "./services/history-row-deletion.js";
+import { validatePlateRecords } from "./services/plate-registry.js";
 (() => {
   const showError = (message) => {
     const status = document.getElementById("import-status");
@@ -729,19 +730,25 @@ import { removeHistorySampleRows } from "./services/history-row-deletion.js";
           telemetryFile ? readRows(telemetryFile) : null,
           fuelFile ? readRows(fuelFile) : null,
         ]);
-        if (telemetryRows) current.telemetry = parseDataset(telemetryRows, "telemetry");
-        if (fuelData) {
-          current.fuel = fuelData.format === "truckpag-pdf"
+        const importedTelemetry = telemetryRows ? parseDataset(telemetryRows, "telemetry") : null;
+        const importedFuel = fuelData
+          ? fuelData.format === "truckpag-pdf"
             ? fuelData.records
-            : parseDataset(fuelData, "fuel");
-        }
-        current.version = 1;
-        current.importedAt = new Date().toISOString();
-        saveState(current);
-        render(current);
-        const fuelLabel = current.fuel.length === 1 ? "registro" : "registros";
-        const telemetryLabel = current.telemetry.length === 1 ? "registro" : "registros";
-        status.textContent = `Importação concluída: ${current.fuel.length} ${fuelLabel} de consumo e ${current.telemetry.length} ${telemetryLabel} de telemetria.`;
+            : parseDataset(fuelData, "fuel")
+          : null;
+        if (importedFuel) validatePlateRecords(importedFuel);
+        const nextState = {
+          ...current,
+          fuel: importedFuel ?? current.fuel,
+          telemetry: importedTelemetry ?? current.telemetry,
+          version: 1,
+          importedAt: new Date().toISOString(),
+        };
+        saveState(nextState);
+        render(nextState);
+        const fuelLabel = nextState.fuel.length === 1 ? "registro" : "registros";
+        const telemetryLabel = nextState.telemetry.length === 1 ? "registro" : "registros";
+        status.textContent = `Importação concluída: ${nextState.fuel.length} ${fuelLabel} de consumo e ${nextState.telemetry.length} ${telemetryLabel} de telemetria.`;
         status.className = "mt-3 text-sm text-emerald-700";
         status.hidden = false;
         window.setTimeout(() => dialog.close(), 1100);
