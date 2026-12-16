@@ -1,4 +1,5 @@
 const TOTAL_LABEL = /VALOR\s+TOTAL\s+(?:DA\s+)?(?:NOTA(?:\s+FISCAL)?|NF[\s-]*E|NFE)/g;
+const REDE_HG_TOTAL_LABEL = /VALOR\s+TOTAL\s+DA\s+NOTA\b/g;
 const MONEY_PATTERN = /(?:R\$\s*)?((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?)/g;
 
 const normalizeWithOffsets = (value) => {
@@ -85,10 +86,14 @@ export const extractInvoiceTotal = (pages) => {
 
   pages.forEach((items) => {
     const lines = groupPdfLines(items);
+    const normalizedPage = normalizeWithOffsets(items.map((item) => item.str).join(" ")).normalized;
+    const isRedeHg = /\bREDE\s+HG\s+COMBUSTIVEIS\b/.test(normalizedPage);
+    const totalLabel = isRedeHg ? REDE_HG_TOTAL_LABEL : TOTAL_LABEL;
+
     lines.forEach((line, lineIndex) => {
       const { normalized, sourceEnds } = normalizeWithOffsets(line.text);
-      TOTAL_LABEL.lastIndex = 0;
-      const label = TOTAL_LABEL.exec(normalized);
+      totalLabel.lastIndex = 0;
+      const label = totalLabel.exec(normalized);
       if (!label) return;
 
       const sourceEnd = sourceEnds[label.index + label[0].length - 1];

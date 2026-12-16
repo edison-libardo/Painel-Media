@@ -27,6 +27,21 @@ test("uses the rightmost amount on the value row after the invoice total label",
   assert.equal(result.amountCents, 123456);
 });
 
+test("uses the Rede HG invoice total field rather than product or receipt totals", () => {
+  const result = extractInvoiceTotal([[
+    item("REDE HG COMBUSTIVEIS LTDA.", 40, 200),
+    item("VALOR TOTAL NF-e 999,99", 300, 150),
+    item("VALOR TOTAL", 40, 100),
+    item("999,99", 40, 80),
+    item("VALOR TOTAL DOS PRODUTOS", 500, 100),
+    item("VALOR TOTAL DA NOTA", 700, 100),
+    item("2.124,80", 500, 80),
+    item("2.279,80", 700, 80),
+  ]]);
+
+  assert.deepEqual(result, { amountCents: 227980, candidateAmounts: [227980] });
+});
+
 test("does not mistake the product subtotal for the invoice total", () => {
   const result = extractInvoiceTotal([[
     item("VALOR TOTAL DOS PRODUTOS R$ 1.000,00", 40),
