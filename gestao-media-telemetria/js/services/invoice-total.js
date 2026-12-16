@@ -91,13 +91,28 @@ export const extractInvoiceTotal = (pages) => {
     const totalLabel = isRedeHg ? REDE_HG_TOTAL_LABEL : TOTAL_LABEL;
 
     lines.forEach((line, lineIndex) => {
-      const { normalized, sourceEnds } = normalizeWithOffsets(line.text);
+      let labelSource = line.text;
+      let { normalized, sourceEnds } = normalizeWithOffsets(labelSource);
+      const firstLineLength = normalized.length;
       totalLabel.lastIndex = 0;
-      const label = totalLabel.exec(normalized);
-      if (!label) return;
+      let label = totalLabel.exec(normalized);
 
+      if (!label && isRedeHg) {
+        for (let offset = 1; offset <= 2 && lineIndex + offset < lines.length; offset += 1) {
+          labelSource += ` ${lines[lineIndex + offset].text}`;
+          ({ normalized, sourceEnds } = normalizeWithOffsets(labelSource));
+          totalLabel.lastIndex = 0;
+          label = totalLabel.exec(normalized);
+          if (label) break;
+        }
+      }
+
+      if (label && label.index >= firstLineLength) label = null;
+      if (!label) return;
       const sourceEnd = sourceEnds[label.index + label[0].length - 1];
-      const sameLineAmounts = findCurrencyTokens(line.text.slice(sourceEnd));
+      const sameLineAmounts = sourceEnd <= line.text.length
+        ? findCurrencyTokens(line.text.slice(sourceEnd))
+        : [];
       if (sameLineAmounts.length) {
         candidates.push(sameLineAmounts[sameLineAmounts.length - 1].cents);
         return;
@@ -105,7 +120,7 @@ export const extractInvoiceTotal = (pages) => {
 
       for (const nearbyLine of lines.slice(lineIndex + 1)) {
         const distance = line.y - nearbyLine.y;
-        if (distance > 30) break;
+        if (distance > (isRedeHg ? 60 : 30)) break;
         if (distance <= 0) continue;
 
         const amounts = nearbyLine.items.flatMap((item) =>

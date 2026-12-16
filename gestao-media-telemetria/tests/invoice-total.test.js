@@ -42,6 +42,38 @@ test("uses the Rede HG invoice total field rather than product or receipt totals
   assert.deepEqual(result, { amountCents: 227980, candidateAmounts: [227980] });
 });
 
+test("finds the Rede HG total when its label wraps across PDF text lines", () => {
+  const result = extractInvoiceTotal([[
+    item("REDE HG COMBUSTIVEIS LTDA.", 40, 200),
+    item("VALOR TOTAL DA", 700, 100),
+    item("NOTA", 700, 90),
+    item("0,00", 600, 80),
+    item("2.279,80", 700, 80),
+  ]]);
+
+  assert.deepEqual(result, { amountCents: 227980, candidateAmounts: [227980] });
+});
+
+test("extracts all seven Rede HG totals from the provided sample layout", () => {
+  const expectedTotals = [227980, 117405, 181535, 258129, 216465, 290405, 16526];
+  const pages = expectedTotals.map((amountCents, index) => {
+    const formattedAmount = `${Math.floor(amountCents / 100).toLocaleString("pt-BR")},${String(amountCents % 100).padStart(2, "0")}`;
+    return [
+      item("REDE HG COMBUSTIVEIS LTDA.", 40, 200),
+      item("VALOR TOTAL DA", 700, 100),
+      item("NOTA", 700, 90),
+      item("0,00", 600, 80),
+      item(formattedAmount, 700, 80),
+      item(`Nº ${269026 + index}`, 40, 180),
+    ];
+  });
+
+  assert.deepEqual(
+    extractInvoicesFromPages(pages).map((invoice) => invoice.amountCents),
+    expectedTotals,
+  );
+});
+
 test("does not mistake the product subtotal for the invoice total", () => {
   const result = extractInvoiceTotal([[
     item("VALOR TOTAL DOS PRODUTOS R$ 1.000,00", 40),
