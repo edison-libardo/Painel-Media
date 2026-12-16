@@ -122,3 +122,37 @@ export const extractInvoiceTotal = (pages) => {
     candidateAmounts: uniqueCandidates,
   };
 };
+
+export const extractInvoiceMetadata = (items) => {
+  const lines = groupPdfLines(items);
+  let number = null;
+  let series = null;
+  let issueDate = null;
+
+  for (const line of lines) {
+    const text = line.text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+    if (!number) {
+      const numberMatch = text.match(/\b(?:N.?|NUMERO)\s*[:.]?\s*(\d{4,})\b/i);
+      if (numberMatch) number = numberMatch[1];
+    }
+
+    if (!series) {
+      const seriesMatch = text.match(/\bSERIE\s*[:.]?\s*(\d{1,4})\b/i);
+      if (seriesMatch) series = seriesMatch[1];
+    }
+
+    if (!issueDate) {
+      const dateMatch = text.match(/\b(\d{2}\/\d{2}\/\d{4})\b/);
+      if (dateMatch) issueDate = dateMatch[1];
+    }
+  }
+
+  return { number, series, issueDate };
+};
+
+export const extractInvoicesFromPages = (pages) => pages.map((items, index) => ({
+  pageNumber: index + 1,
+  ...extractInvoiceMetadata(items),
+  ...extractInvoiceTotal([items]),
+}));

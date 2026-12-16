@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractInvoiceTotal, parseBrazilianCurrency } from "../js/services/invoice-total.js";
+import { extractInvoiceTotal, extractInvoicesFromPages, parseBrazilianCurrency } from "../js/services/invoice-total.js";
 
 const item = (str, x, y = 100) => ({
   str,
@@ -42,6 +42,27 @@ test("requires review when pages contain different invoice total candidates", ()
   ]);
 
   assert.deepEqual(result, { amountCents: null, candidateAmounts: [123456, 120000] });
+});
+
+test("creates one extracted invoice for every PDF page", () => {
+  const result = extractInvoicesFromPages([
+    [
+      item("NF-e Nº 269026", 40),
+      item("SÉRIE 101", 430),
+      item("VALOR TOTAL DA NOTA 2.279,80", 40, 80),
+    ],
+    [
+      item("NF-e Nº 269084", 40),
+      item("SÉRIE 101", 430),
+      item("VALOR TOTAL DA NOTA 1.174,05", 40, 80),
+    ],
+  ]);
+
+  assert.equal(result.length, 2);
+  assert.equal(result[0].amountCents, 227980);
+  assert.equal(result[0].number, "269026");
+  assert.equal(result[1].amountCents, 117405);
+  assert.equal(result[1].number, "269084");
 });
 
 test("parses boleto amounts in Brazilian currency format", () => {

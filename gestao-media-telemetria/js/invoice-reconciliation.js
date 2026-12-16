@@ -1,5 +1,5 @@
 import { findInvoiceCombinations } from "./services/invoice-matching.js";
-import { extractInvoiceTotal, parseBrazilianCurrency } from "./services/invoice-total.js";
+import { extractInvoicesFromPages, parseBrazilianCurrency } from "./services/invoice-total.js";
 import { readPdfPages } from "./services/pdf-service.js";
 
 const elements = {
@@ -73,7 +73,7 @@ const recomputeMatches = () => {
   const invoices = invoicesComplete
     ? state.invoices.map((invoice, index) => ({
       ...invoice,
-      label: `NF ${index + 1}`,
+      label: invoice.documentNumber ? `NF ${invoice.documentNumber}` : `NF ${index + 1}`,
     }))
     : [];
 
@@ -111,8 +111,11 @@ const statusDetails = (invoice) => {
 const renderInvoice = (invoice, index) => {
   const row = createElement("article", "invoice-row");
   const fileInfo = createElement("div", "invoice-file-info");
+  const invoiceLabel = invoice.documentNumber
+    ? `NF ${invoice.documentNumber}`
+    : `NF ${index + 1}`;
   fileInfo.append(
-    createElement("strong", "", `NF ${index + 1} · ${invoice.name}`),
+    createElement("strong", "", `${invoiceLabel} · ${invoice.name}${invoice.pageNumber ? ` · pág. ${invoice.pageNumber}` : ""}`),
     createElement("small", "", invoice.message),
   );
   const amountLabel = createElement("label", "invoice-amount-field", "Valor total da nota");
@@ -417,22 +420,45 @@ const render = () => {
 const processInvoice = async (invoice, file) => {
   try {
     const pages = await readPdfPages(file);
-    if (!pages.some((items) => items.some((item) => item.str?.trim()))) {
+    const hasSelectableText = pages.some((items) => items.some((item) => item.str?.trim()));
+    if (!hasSelectableText) {
       throw new Error("Este PDF não contém texto selecionável. Informe manualmente o valor total da nota.");
     }
-    const extraction = extractInvoiceTotal(pages);
-    if (extraction.amountCents === null) {
-      invoice.status = "review";
-      invoice.message = extraction.candidateAmounts.length
-        ? "Foram encontrados valores diferentes perto do total. Confira a nota e informe o valor correto."
-        : "Campo “Valor Total da Nota” não localizado. Informe o total manualmente.";
-      return;
-    }
 
-    invoice.amountCents = extraction.amountCents;
-    invoice.amountInput = amountFormatter.format(extraction.amountCents / 100);
-    invoice.status = "success";
-    invoice.message = "Valor extraído. Confira se corresponde ao campo de total da nota.";
+    const extractedInvoices = extractInvoicesFromPages(pages);
+    const replacements = extractedInvoices.map((extraction) => {
+      const extracted = {
+        id: state.nextInvoiceId++,
+        number: state.nextInvoiceNumber++,
+        name: file.name,
+        pageNumber: extraction.pageNumber,
+        documentNumber: extraction.number,
+        series: extraction.series,
+        issueDate: extraction.issueDate,
+        status: "reading",
+        message: "",
+        amountInput: "",
+        amountCents: null,
+      };
+
+      if (extraction.amountCents !== null) {
+        extracted.amountCents = extraction.amountCents;
+        extracted.amountInput = amountFormatter.format(extraction.amountCents / 100);
+        extracted.status = "success";
+        extracted.message = "Valor extraído. Confira se corresponde ao campo de total da nota.";
+      } else {
+        extracted.status = "review";
+        extracted.message = extraction.candidateAmounts.length
+          ? "Foram encontrados valores diferentes perto do total. Confira a nota e informe o valor correto."
+          : "Campo “Valor Total da Nota” não localizado. Informe o total manualmente.";
+      }
+      return extracted;
+    });
+
+    const placeholderIndex = state.invoices.findIndex((candidate) => candidate.id === invoice.id);
+    if (placeholderIndex >= 0) {
+      state.invoices.splice(placeholderIndex, 1, ...replacements);
+    }
   } catch (error) {
     invoice.status = "error";
     invoice.message = error instanceof Error
