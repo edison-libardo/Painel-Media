@@ -1,3 +1,5 @@
+import { normalizePlate, REGISTERED_PLATES } from "./plate-registry.js";
+
 export const FLEET_TOTAL = 91;
 
 export const canAddFleetRecord = (recordCount) =>
@@ -13,6 +15,10 @@ export const FLEET_REASONS = [
 const fields = ["plate", "driver", "reason", "releaseDate", "occurrenceStartDate"];
 const recordFields = ["id", ...fields, "noReleaseDate"];
 const legacyRecordFields = ["id", "plate", "driver", "reason", "releaseDate"];
+const unspecifiedReason = "Motivo não informado";
+const canonicalPlateByKey = new Map(
+  REGISTERED_PLATES.map((plate) => [normalizePlate(plate), plate]),
+);
 const releaseDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 const snapshotDatePattern = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -31,6 +37,21 @@ export const daysInFleetMonth = (year, monthIndex) =>
 
 export const formatFleetDate = (year, monthIndex, day) =>
   `${String(year).padStart(4, "0")}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+const snapshotsForMonthThroughDate = (
+  snapshots,
+  throughDate,
+  invalidDateMessage = "Data inválida para o cálculo mensal da frota.",
+) => {
+  if (!isValidFleetDate(throughDate)) {
+    throw new Error(invalidDateMessage);
+  }
+  const monthStart = `${throughDate.slice(0, 7)}-01`;
+  return snapshots.filter((snapshot) =>
+    snapshot.date >= monthStart
+    && snapshot.date <= throughDate
+    && Array.isArray(snapshot.vehicles));
+};
 
 export const validateFleetSnapshotVehicles = (records) => {
   if (!Array.isArray(records) || records.length > FLEET_TOTAL) {
@@ -79,14 +100,11 @@ export const validateFleetSnapshot = (snapshot, expectedDate = snapshot?.date) =
 };
 
 export const calculateMonthlyFleetAverage = (snapshots, throughDate) => {
-  if (!isValidFleetDate(throughDate)) {
-    throw new Error("Data inválida para o cálculo da média mensal.");
-  }
-  const monthStart = `${throughDate.slice(0, 7)}-01`;
-  const included = snapshots.filter((snapshot) =>
-    snapshot.date >= monthStart
-    && snapshot.date <= throughDate
-    && Array.isArray(snapshot.vehicles));
+  const included = snapshotsForMonthThroughDate(
+    snapshots,
+    throughDate,
+    "Data inválida para o cálculo da média mensal.",
+  );
   const dailySummaries = included.map((snapshot) =>
     calculateFleetSummary(snapshot.vehicles));
   const averageAvailableCount = included.length
@@ -248,7 +266,7 @@ export const calculateFleetSummary = (records = []) => {
       count: unavailable.filter((record) => record.reason === reason).length,
     })),
     ...(uncategorizedCount
-      ? [{ reason: "Motivo não informado", count: uncategorizedCount }]
+      ? [{ reason: unspecifiedReason, count: uncategorizedCount }]
       : []),
   ];
   const exactTenths = categoryCounts.map(({ count }) =>
@@ -276,4 +294,63 @@ export const calculateFleetSummary = (records = []) => {
       percent: roundedTenths[index] / 10,
     })),
   };
+};
+
+export const calculateMonthlyUnavailableReasons = (snapshots, throughDate) => {
+  const included = snapshotsForMonthThroughDate(snapshots, throughDate);
+  const summary = calculateFleetSummary(
+    included.flatMap((snapshot) => snapshot.vehicles),
+  );
+  return {
+    snapshotCount: included.length,
+    unavailableCount: summary.unavailableCount,
+    categories: summary.categories,
+  };
+};
+
+export const calculateCapturedPlateReasonSummary = (snapshots, throughDate) => {
+  const included = snapshotsForMonthThroughDate(snapshots, throughDate);
+  const rowsByPlate = new Map();
+
+  included.forEach((snapshot) => {
+    const seenInSnapshot = new Set();
+    snapshot.vehicles.forEach((record) => {
+      const plateKey = normalizePlate(record.plate);
+      if (!plateKey || !isUnavailable(record)) return;
+      const reason = FLEET_REASONS.includes(record.reason)
+        ? record.reason
+        : unspecifiedReason;
+      const snapshotKey = `${plateKey}\u0000${reason}`;
+      if (seenInSnapshot.has(snapshotKey)) return;
+      seenInSnapshot.add(snapshotKey);
+
+      if (!rowsByPlate.has(plateKey)) {
+        rowsByPlate.set(plateKey, {
+          plate: canonicalPlateByKey.get(plateKey)
+            || String(record.plate).trim().toUpperCase(),
+          reasons: new Map([
+            ...FLEET_REASONS.map((fleetReason) => [fleetReason, new Set()]),
+            [unspecifiedReason, new Set()],
+          ]),
+        });
+      }
+      rowsByPlate.get(plateKey).reasons.get(reason).add(snapshot.date);
+    });
+  });
+
+  const rows = [...rowsByPlate.values()].map(({ plate, reasons }) => {
+    const reasonTotals = Object.fromEntries(
+      [...reasons].map(([reason, dates]) => {
+        const sortedDates = [...dates].sort();
+        return [reason, { count: sortedDates.length, dates: sortedDates }];
+      }),
+    );
+    return {
+      plate,
+      reasons: reasonTotals,
+      total: Object.values(reasonTotals).reduce((sum, reason) => sum + reason.count, 0),
+    };
+  }).sort((left, right) => left.plate.localeCompare(right.plate, "pt-BR"));
+
+  return { snapshotCount: included.length, rows };
 };

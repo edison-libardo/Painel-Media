@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {
   addFleetRecord,
   canAddFleetRecord,
+  calculateCapturedPlateReasonSummary,
   calculateMonthlyFleetAverage,
+  calculateMonthlyUnavailableReasons,
   calculateFleetSummary,
   daysInFleetMonth,
   FLEET_TOTAL,
@@ -297,6 +299,97 @@ test("média mensal considera somente capturas existentes até a data selecionad
     averagePercent: null,
   });
   assert.throws(() => calculateMonthlyFleetAverage([], "2026-02-30"), /Data inválida/);
+});
+
+test("acumula indisponibilidades por motivo nas capturas do mês até a data selecionada", () => {
+  const snapshots = [
+    {
+      date: "2026-12-01",
+      vehicles: [
+        { plate: "RYZ-3H41", reason: "Manutenção Corretiva" },
+        { plate: "RYD-5A96", reason: "Sinistrado" },
+        { plate: "RLP-8H70", reason: "" },
+      ],
+    },
+    {
+      date: "2026-12-03",
+      vehicles: [
+        { plate: "RYZ-3H41", reason: "Manutenção Corretiva" },
+        { plate: "RXP-9G24", reason: "Manutenção Preventiva" },
+      ],
+    },
+    { date: "2026-11-30", vehicles: [{ plate: "RYY-7D51", reason: "Sinistrado" }] },
+    { date: "2026-12-04", vehicles: [{ plate: "RYV-4B37", reason: "Sinistrado" }] },
+  ];
+
+  const summary = calculateMonthlyUnavailableReasons(snapshots, "2026-12-03");
+  assert.equal(summary.snapshotCount, 2);
+  assert.equal(summary.unavailableCount, 5);
+  assert.deepEqual(
+    summary.categories.filter(({ count }) => count > 0),
+    [
+      { reason: "Manutenção Preventiva", count: 1, percent: 20 },
+      { reason: "Manutenção Corretiva", count: 2, percent: 40 },
+      { reason: "Sinistrado", count: 1, percent: 20 },
+      { reason: "Motivo não informado", count: 1, percent: 20 },
+    ],
+  );
+  assert.equal(
+    calculateMonthlyUnavailableReasons([], "2026-12-03").unavailableCount,
+    0,
+  );
+  assert.throws(
+    () => calculateMonthlyUnavailableReasons([], "2026-02-30"),
+    /Data inválida/,
+  );
+});
+
+test("resume placas únicas por motivo e registra os dias de cada captura", () => {
+  const snapshots = [
+    {
+      date: "2026-12-01",
+      vehicles: [
+        { plate: "RYE-1A31", reason: "Sinistrado" },
+        { plate: "rye1a31", reason: "Sinistrado" },
+        { plate: "RYE-4J30", reason: "Manutenção Preventiva" },
+        { plate: "", reason: "Manutenção Corretiva" },
+      ],
+    },
+    {
+      date: "2026-12-03",
+      vehicles: [
+        { plate: "RYE-1A31", reason: "Manutenção Corretiva" },
+        { plate: "RYE-1A31", reason: "Sinistrado" },
+        { plate: "RYE-4J30", reason: "Manutenção Preventiva" },
+      ],
+    },
+    { date: "2026-11-30", vehicles: [{ plate: "RYE-1A31", reason: "Sinistrado" }] },
+    { date: "2026-12-04", vehicles: [{ plate: "RYE-1A31", reason: "Sinistrado" }] },
+  ];
+
+  const summary = calculateCapturedPlateReasonSummary(snapshots, "2026-12-03");
+  assert.equal(summary.snapshotCount, 2);
+  assert.deepEqual(summary.rows.map(({ plate }) => plate), ["RYE-1A31", "RYE-4J30"]);
+  assert.deepEqual(summary.rows[0], {
+    plate: "RYE-1A31",
+    reasons: {
+      "Manutenção Preventiva": { count: 0, dates: [] },
+      "Manutenção Corretiva": { count: 1, dates: ["2026-12-03"] },
+      "Sem Motorista": { count: 0, dates: [] },
+      Sinistrado: { count: 2, dates: ["2026-12-01", "2026-12-03"] },
+      "Motivo não informado": { count: 0, dates: [] },
+    },
+    total: 3,
+  });
+  assert.equal(summary.rows[1].reasons["Manutenção Preventiva"].count, 2);
+  assert.deepEqual(
+    calculateCapturedPlateReasonSummary([], "2026-12-03").rows,
+    [],
+  );
+  assert.throws(
+    () => calculateCapturedPlateReasonSummary([], "2026-02-30"),
+    /Data inválida/,
+  );
 });
 
 test("operações de estado preservam campos não alterados e respeitam o limite", () => {

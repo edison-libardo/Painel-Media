@@ -1,7 +1,9 @@
 import {
   canAddFleetRecord,
   calculateMonthlyFleetAverage,
+  calculateMonthlyUnavailableReasons,
   calculateFleetSummary,
+  calculateCapturedPlateReasonSummary,
   daysInFleetMonth,
   FLEET_TOTAL,
   formatFleetDate,
@@ -147,6 +149,13 @@ const elements = {
   status: document.querySelector("#fleet-status"),
   rows: document.querySelector("#fleet-rows"),
   empty: document.querySelector("#fleet-empty"),
+  categoryDescription: document.querySelector("#category-description"),
+  liveListPanel: document.querySelector("#fleet-live-list"),
+  plateSummaryPanel: document.querySelector("#fleet-plate-summary"),
+  plateSummaryDescription: document.querySelector("#fleet-plate-summary-description"),
+  plateSummaryHead: document.querySelector("#fleet-plate-summary-head"),
+  plateSummaryRows: document.querySelector("#fleet-plate-summary-rows"),
+  plateSummaryEmpty: document.querySelector("#fleet-plate-summary-empty"),
   add: document.querySelector("#add-vehicle"),
   availableCount: document.querySelector("#available-count"),
   availablePercent: document.querySelector("#available-percent"),
@@ -191,6 +200,62 @@ let snapshotsError = "";
 let snapshotsLoading = true;
 let unsubscribeSnapshots = null;
 let snapshotSaveInProgress = false;
+const plateSummaryTooltip = document.createElement("div");
+plateSummaryTooltip.id = "fleet-plate-summary-tooltip";
+plateSummaryTooltip.className = "fleet-plate-summary-tooltip";
+plateSummaryTooltip.setAttribute("role", "tooltip");
+plateSummaryTooltip.hidden = true;
+document.body.append(plateSummaryTooltip);
+let plateSummaryTooltipTimer = null;
+
+const hidePlateSummaryTooltip = () => {
+  if (plateSummaryTooltipTimer !== null) {
+    window.clearTimeout(plateSummaryTooltipTimer);
+    plateSummaryTooltipTimer = null;
+  }
+  plateSummaryTooltip.hidden = true;
+};
+
+const scheduleHidePlateSummaryTooltip = () => {
+  if (plateSummaryTooltipTimer !== null) window.clearTimeout(plateSummaryTooltipTimer);
+  plateSummaryTooltipTimer = window.setTimeout(hidePlateSummaryTooltip, 160);
+};
+
+const formatCapturedDate = (date) => {
+  const [year, month, day] = date.split("-");
+  return `${day}/${month}/${year}`;
+};
+
+const showPlateSummaryTooltip = (button, reason, dates) => {
+  if (plateSummaryTooltipTimer !== null) {
+    window.clearTimeout(plateSummaryTooltipTimer);
+    plateSummaryTooltipTimer = null;
+  }
+  plateSummaryTooltip.textContent = `Dias com ${reason}: ${dates.map(formatCapturedDate).join(", ")}`;
+  plateSummaryTooltip.hidden = false;
+  const buttonBounds = button.getBoundingClientRect();
+  const tooltipBounds = plateSummaryTooltip.getBoundingClientRect();
+  const left = Math.max(
+    8,
+    Math.min(
+      buttonBounds.left + (buttonBounds.width - tooltipBounds.width) / 2,
+      window.innerWidth - tooltipBounds.width - 8,
+    ),
+  );
+  const above = buttonBounds.top - tooltipBounds.height - 8;
+  const top = above >= 8 ? above : buttonBounds.bottom + 8;
+  plateSummaryTooltip.style.left = `${left}px`;
+  plateSummaryTooltip.style.top = `${Math.max(8, Math.min(top, window.innerHeight - tooltipBounds.height - 8))}px`;
+};
+
+plateSummaryTooltip.addEventListener("mouseenter", () => {
+  if (plateSummaryTooltipTimer !== null) {
+    window.clearTimeout(plateSummaryTooltipTimer);
+    plateSummaryTooltipTimer = null;
+  }
+});
+plateSummaryTooltip.addEventListener("mouseleave", hidePlateSummaryTooltip);
+window.addEventListener("scroll", hidePlateSummaryTooltip, true);
 
 const setStatus = (message, isError = false) => {
   elements.status.textContent = message;
@@ -265,6 +330,20 @@ const updateAddAvailability = () => {
 };
 
 const renderSummary = (records) => {
+  const accumulatedReasons = selectedMode === "current"
+    ? calculateMonthlyUnavailableReasons(monthlySnapshots, todayISO())
+    : null;
+  elements.categoryDescription.textContent = accumulatedReasons
+    ? snapshotsError
+      ? "Não foi possível carregar as capturas deste mês."
+      : snapshotsLoading
+        ? "Carregando as capturas para calcular o acumulado do mês…"
+        : accumulatedReasons.snapshotCount
+          ? `Acumulado nas ${accumulatedReasons.snapshotCount} capturas do mês: ${accumulatedReasons.unavailableCount} registros de indisponibilidade (veículo-dia).`
+          : "Nenhuma captura registrada neste mês."
+    : records
+      ? `Resumo dos veículos indisponíveis de ${selectedDateISO()}.`
+      : `Nenhuma captura registrada em ${selectedDateISO()}.`;
   if (!records) {
     elements.availableCount.textContent = "—";
     elements.availablePercent.textContent = "Sem registro";
@@ -280,7 +359,7 @@ const renderSummary = (records) => {
   elements.unavailablePercent.textContent = `${displayPercent(summary.unavailablePercent)} da frota`;
 
   elements.categoryChart.replaceChildren();
-  summary.categories.forEach(({ reason, count, percent }) => {
+  (accumulatedReasons?.categories ?? summary.categories).forEach(({ reason, count, percent }) => {
     const item = document.createElement("div");
     item.className = "fleet-category";
     const label = document.createElement("div");
@@ -293,13 +372,90 @@ const renderSummary = (records) => {
     const track = document.createElement("div");
     track.className = "fleet-bar-track";
     track.setAttribute("role", "img");
-    track.setAttribute("aria-label", `${reason}: ${count} veículos, ${displayPercent(percent)} dos indisponíveis`);
+    const categoryUnit = accumulatedReasons
+      ? "registros de indisponibilidade acumulados"
+      : "veículos indisponíveis";
+    track.setAttribute("aria-label", `${reason}: ${count} ${categoryUnit}, ${displayPercent(percent)} do total`);
     const bar = document.createElement("span");
     bar.style.width = `${percent}%`;
     track.append(bar);
     item.append(label, track);
     elements.categoryChart.append(item);
   });
+};
+
+const renderPlateSummary = () => {
+  hidePlateSummaryTooltip();
+  const summary = calculateCapturedPlateReasonSummary(monthlySnapshots, todayISO());
+  const reasons = [...FLEET_REASONS, "Motivo não informado"];
+  const headings = ["Placa", ...reasons, "Total"];
+  elements.plateSummaryHead.replaceChildren();
+  headings.forEach((heading) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = heading;
+    elements.plateSummaryHead.append(cell);
+  });
+
+  elements.plateSummaryRows.replaceChildren();
+  summary.rows.forEach((row) => {
+    const tableRow = document.createElement("tr");
+    const plateCell = document.createElement("td");
+    plateCell.textContent = row.plate;
+    tableRow.append(plateCell);
+
+    reasons.forEach((reason) => {
+      const { count, dates } = row.reasons[reason];
+      const cell = document.createElement("td");
+      if (count) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "fleet-plate-summary-count";
+        button.textContent = String(count);
+        button.setAttribute(
+          "aria-label",
+          `${row.plate}, ${reason}: ${count} dias. ${dates.map(formatCapturedDate).join(", ")}`,
+        );
+        button.setAttribute("aria-describedby", plateSummaryTooltip.id);
+        button.addEventListener("mouseenter", () =>
+          showPlateSummaryTooltip(button, reason, dates));
+        button.addEventListener("mouseleave", scheduleHidePlateSummaryTooltip);
+        button.addEventListener("focus", () =>
+          showPlateSummaryTooltip(button, reason, dates));
+        button.addEventListener("blur", scheduleHidePlateSummaryTooltip);
+        cell.append(button);
+      } else {
+        const countLabel = document.createElement("span");
+        countLabel.className = "fleet-plate-summary-zero";
+        countLabel.textContent = "0";
+        cell.append(countLabel);
+      }
+      tableRow.append(cell);
+    });
+
+    const totalCell = document.createElement("td");
+    totalCell.className = "fleet-plate-summary-total";
+    totalCell.textContent = String(row.total);
+    tableRow.append(totalCell);
+    elements.plateSummaryRows.append(tableRow);
+  });
+
+  if (snapshotsError) {
+    elements.plateSummaryDescription.textContent = "Não foi possível carregar as capturas deste mês.";
+    elements.plateSummaryEmpty.textContent = "O resumo não está disponível por erro de leitura.";
+  } else if (snapshotsLoading) {
+    elements.plateSummaryDescription.textContent = "Carregando as capturas do mês...";
+    elements.plateSummaryEmpty.textContent = "Carregando o resumo de placas...";
+  } else if (!summary.snapshotCount) {
+    elements.plateSummaryDescription.textContent = "Nenhuma captura registrada neste mês.";
+    elements.plateSummaryEmpty.textContent = "Salve uma captura diária para gerar o resumo.";
+  } else {
+    elements.plateSummaryDescription.textContent = `${summary.rows.length} placas únicas em ${
+      summary.snapshotCount
+    } capturas de ${elements.monthLabel.textContent}. Cada contagem representa um dia em que a placa apareceu com o motivo.`;
+    elements.plateSummaryEmpty.textContent = "Nenhuma placa indisponível encontrada nas capturas deste mês.";
+  }
+  elements.plateSummaryEmpty.hidden = summary.rows.length > 0;
 };
 
 const renderMonthlyAverage = () => {
@@ -423,6 +579,9 @@ const renderView = () => {
     ? [...rowsById.values()]
     : draft?.vehicles || [];
   renderPeriodTabs();
+  elements.liveListPanel.hidden = isCurrent;
+  elements.plateSummaryPanel.hidden = !isCurrent;
+  if (isCurrent) renderPlateSummary();
   renderSummary(isCurrent
     ? [...confirmedRowsById.values()]
     : draft ? displayedRecords : null);
