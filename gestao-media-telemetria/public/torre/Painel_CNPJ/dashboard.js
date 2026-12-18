@@ -1,3 +1,9 @@
+import {
+  priceChangeDirection,
+  priceChangesByStation,
+  sortPriceChanges,
+} from "./price-history.js";
+
 const plateRegistry = await new Promise((resolve, reject) => {
   const findRegistry = () => {
     try {
@@ -512,49 +518,6 @@ const { isRegisteredPlate, normalizePlate } = plateRegistry;
     return total;
   }
 
-  function priceChangesByStation(entries) {
-    const histories = new Map();
-    entries.forEach((entry) => {
-      if (!(entry.date instanceof Date)) return;
-      const key = [
-        entry.stationKey,
-        normalize(entry.location.city),
-        normalize(entry.location.uf),
-        entry.fuel,
-        normalize(entry.fuelName),
-      ].join("|");
-      const history = histories.get(key) ?? [];
-      history.push(entry);
-      histories.set(key, history);
-    });
-
-    return Array.from(histories.values(), (history) => {
-      history.sort((first, second) =>
-        first.date.getTime() - second.date.getTime() || first.line - second.line);
-      const current = history.at(-1);
-      let previous = null;
-      for (let index = history.length - 2; index >= 0; index -= 1) {
-        if (Math.abs(current.price - history[index].price) > 0.00001) {
-          previous = history[index];
-          break;
-        }
-      }
-      if (!previous) return null;
-      return {
-        key: `${current.stationKey}|${current.fuel}|${normalize(current.fuelName)}|${normalize(current.location.city)}|${normalize(current.location.uf)}`,
-        station: current.station,
-        fuelName: current.fuelName,
-        city: current.location.city,
-        uf: current.location.uf,
-        previousPrice: previous.price,
-        currentPrice: current.price,
-        previousTransaction: previous.date,
-        lastTransaction: current.date,
-        delta: current.price - previous.price,
-      };
-    }).filter(Boolean);
-  }
-
   function recentMonthlyPrices(entries) {
     const dated = entries.filter((entry) => entry.date instanceof Date);
     if (!dated.length) return { windowStart: null, windowEnd: null, byUf: new Map() };
@@ -762,12 +725,6 @@ const { isRegisteredPlate, normalizePlate } = plateRegistry;
           : h("p", { className: "table-empty" }, "Não há abastecimentos de diesel ou Arla para este arquivo.")));
   }
 
-  function priceChangeDirection(delta) {
-    if (delta < -0.00001) return "reduction";
-    if (delta > 0.00001) return "increase";
-    return "same";
-  }
-
   function PriceChangePanel({
     changes,
     hasHistoryFile,
@@ -806,24 +763,10 @@ const { isRegisteredPlate, normalizePlate } = plateRegistry;
     const reductions = changes.filter((change) => change.delta < -0.00001).length;
     const increases = changes.filter((change) => change.delta > 0.00001).length;
     const unchanged = changes.length - reductions - increases;
-    const colorRank = colorOrder === "green-red"
-      ? { reduction: 0, increase: 1, same: 2 }
-      : { increase: 0, reduction: 1, same: 2 };
-    const orderedChanges = [...changes].sort((first, second) => {
-      if (sortMode === "date") {
-        const firstIsUnchanged = priceChangeDirection(first.delta) === "same";
-        const secondIsUnchanged = priceChangeDirection(second.delta) === "same";
-        if (firstIsUnchanged !== secondIsUnchanged) return firstIsUnchanged ? 1 : -1;
-        const dateComparison = first.lastTransaction.getTime() - second.lastTransaction.getTime();
-        return (dateOrder === "newest-first" ? -dateComparison : dateComparison) ||
-          first.station.localeCompare(second.station, "pt-BR");
-      }
-
-      const directionComparison = colorRank[priceChangeDirection(first.delta)] -
-        colorRank[priceChangeDirection(second.delta)];
-      return directionComparison ||
-        Math.abs(second.delta) - Math.abs(first.delta) ||
-        first.station.localeCompare(second.station, "pt-BR");
+    const orderedChanges = sortPriceChanges(changes, {
+      sortMode,
+      dateOrder,
+      colorOrder,
     });
     const pageSize = rowLimit === "all" ? Math.max(orderedChanges.length, 1) : Number(rowLimit);
     const pageCount = Math.max(1, Math.ceil(orderedChanges.length / pageSize));
@@ -994,7 +937,7 @@ const { isRegisteredPlate, normalizePlate } = plateRegistry;
     const [stationCorrectionError, setStationCorrectionError] = useState("");
     const [changeRowLimit, setChangeRowLimit] = useState("10");
     const [changeColorOrder, setChangeColorOrder] = useState("green-red");
-    const [changeSortMode, setChangeSortMode] = useState("variation");
+    const [changeSortMode, setChangeSortMode] = useState("date");
     const [changeDateOrder, setChangeDateOrder] = useState("newest-first");
     const [fuel, setFuel] = useState("diesel");
     const [cnpj, setCnpj] = useState("TODOS");
