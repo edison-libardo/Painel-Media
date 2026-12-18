@@ -12,8 +12,18 @@ body[data-page="entry"] {
 
 .entry-banner {
   display: block;
-  width: 100%;
+  width: 80%;
   max-width: 4096px;
   max-height: calc(100vh - 120px);
   object-fit: contain;
+}
+
+:root[data-theme="dark"] .entry-banner {
+  filter: invert(1);
+}
+
+@media (max-width: 640px) {
+  .entry-banner {
+    width: 100%;
+  }
 }
