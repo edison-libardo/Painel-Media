@@ -893,6 +893,56 @@ input:focus-visible {
   background: #f1f7ff;
 }
 
+.import-progress {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: #53616d;
+  font-size: 11px;
+}
+
+.import-progress[hidden] {
+  display: none;
+}
+
+.import-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid #d5e5fb;
+  border-top-color: #0d6efd;
+  border-radius: 50%;
+  animation: import-spin 700ms linear infinite;
+}
+
+.import-progress-copy {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-progress-track {
+  grid-column: 2;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e7edf3;
+}
+
+.import-progress-track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: #0d6efd;
+  transition: width 180ms ease;
+}
+
+@keyframes import-spin {
+  to { transform: rotate(360deg); }
+}
+
 .file-icon {
   width: 37px;
   height: 37px;
@@ -1242,6 +1292,10 @@ input:focus-visible {
   border-color: #70adff;
   background: #1e2c3a;
 }
+.theme-dark .import-progress { color: #c5d0da; }
+.theme-dark .import-spinner { border-color: #354b62; border-top-color: #70adff; }
+.theme-dark .import-progress-track { background: #354352; }
+.theme-dark .import-progress-track span { background: #70adff; }
 .theme-dark .file-icon,
 .theme-dark .import-icon,
 .theme-dark .internal-icon {

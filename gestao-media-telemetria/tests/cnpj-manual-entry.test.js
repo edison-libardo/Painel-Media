@@ -45,6 +45,7 @@ class FakeElement {
     this.children = [];
     this.classList = new FakeClassList();
     this.listeners = new Map();
+    this.style = {};
     this.selectionStart = 0;
     this.selectionEnd = 0;
     this.textContent = "";
@@ -98,6 +99,9 @@ function createHarness() {
     "#client-count",
     "#report-status",
     "#import-feedback",
+    "#import-progress",
+    "#import-progress-text",
+    "#import-progress-bar",
     "#internal-form",
     "#internal-cnpj",
     "#internal-liters",
@@ -134,10 +138,12 @@ function createHarness() {
       setTheme() {},
     },
     matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: (callback) => callback(),
   };
 
   runInNewContext(appSource, {
     document,
+    TextDecoder,
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, value),
@@ -147,6 +153,30 @@ function createHarness() {
   });
 
   return { elements };
+}
+
+const hgHeader = '"Data";"Placa";"Nota";"Forma de Pagamento";"Produto";"Quantidade";"Unidade";"Valor";"Posto";"Motorista";"KM";"Chave de Acesso";"CNPJ"';
+
+function hgRow({
+  product = "OLEO DIESEL B S-10",
+  quantity = "10.25",
+  value = "100.50",
+  cnpj = "27.736.323/0002-85",
+  date = "13/12/2026 23:25:18",
+} = {}) {
+  return [
+    `"${date}"`, '"ABC1D23"', '"123"', '"FATURAMENTO"', `"${product}"`,
+    `"${quantity}"`, '"L"', `"${value}"`, '"POSTO MOC"', '""', '"12345"',
+    '"chave"', `"${cnpj}"`,
+  ].join(";");
+}
+
+function csvFile(name, text) {
+  const buffer = new TextEncoder().encode(text).buffer;
+  return {
+    name,
+    arrayBuffer: async () => buffer,
+  };
 }
 
 function typeText(input, value) {
@@ -232,4 +262,54 @@ test("typing and pasting 1.250 both keep the Brazilian thousands interpretation"
   }
 
   assert.equal(elements.get("#total-liters").textContent, "2.500,00 L");
+});
+
+test("imports multiple HG CSVs, sums dot-decimal S-10 only, and shows progress", async () => {
+  const { elements } = createHarness();
+  const fileInput = elements.get("#file-input");
+  const files = [
+    csvFile("filial-1.csv", [
+      hgHeader,
+      hgRow(),
+      hgRow({ product: "ARLA 32 LT - GRANEL", quantity: "35.58", value: "117.05" }),
+      hgRow({ product: "OLEO DIESEL B S-10 ADITIVADO", quantity: "3.00", value: "20.00" }),
+    ].join("\n")),
+    csvFile("filial-2.csv", [
+      hgHeader,
+      hgRow({ quantity: "2.75", value: "30.25" }),
+    ].join("\n")),
+  ];
+
+  await fileInput.listeners.get("change")({
+    currentTarget: { ...fileInput, files },
+  });
+
+  assert.equal(elements.get("#total-clients").textContent, "1");
+  assert.equal(elements.get("#total-liters").textContent, "13,00 L");
+  assert.equal(elements.get("#total-value").textContent, "R$ 130,75");
+  assert.match(elements.get("#report-status").lastChild.textContent, /2 arquivos CSV/);
+  assert.match(elements.get("#import-feedback").textContent, /2 abastecimentos/);
+  assert.equal(elements.get("#import-progress").hidden, true);
+});
+
+test("a failed file in a batch leaves the previously imported totals unchanged", async () => {
+  const { elements } = createHarness();
+  const fileInput = elements.get("#file-input");
+  const importFiles = fileInput.listeners.get("change");
+  const validFile = csvFile("valido.csv", `${hgHeader}\n${hgRow()}`);
+
+  await importFiles({ currentTarget: { ...fileInput, files: [validFile] } });
+  await importFiles({
+    currentTarget: {
+      ...fileInput,
+      files: [
+        csvFile("novo.csv", `${hgHeader}\n${hgRow({ quantity: "5.00", value: "50.00" })}`),
+        csvFile("invalido.csv", "coluna;sem;cabecalho"),
+      ],
+    },
+  });
+
+  assert.equal(elements.get("#total-liters").textContent, "10,25 L");
+  assert.match(elements.get("#import-feedback").textContent, /invalido\.csv/);
+  assert.equal(elements.get("#import-feedback").classList.contains("is-error"), true);
 });

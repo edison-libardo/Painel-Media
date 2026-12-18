@@ -183,7 +183,7 @@
               </span>
               <div>
                 <h2 id="import-title">Importar relatório</h2>
-                <p>Selecione ou arraste o CSV de transações para atualizar o painel.</p>
+                <p>Selecione ou arraste um ou mais CSVs da rede HG para atualizar o painel.</p>
               </div>
             </div>
             <div class="drop-zone" id="drop-zone">
@@ -193,21 +193,35 @@
                   <path d="M14 4.5v5h5m-10 4h6m-6 3h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </span>
-              <span class="drop-copy"><strong>Arraste seu arquivo CSV</strong><span>ou selecione no computador</span></span>
+              <span class="drop-copy"><strong>Arraste seus arquivos CSV</strong><span>ou selecione um ou mais arquivos no computador</span></span>
               <button class="button button-primary" id="import-button" type="button">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
                   <path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12.5v3A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
-                Escolher arquivo
+                Escolher arquivos
               </button>
-              <input id="file-input" type="file" accept=".csv,text/csv" hidden>
+              <input id="file-input" type="file" accept=".csv,text/csv" multiple hidden>
+            </div>
+            <div class="import-progress" id="import-progress" role="status" aria-live="polite" hidden>
+              <span class="import-spinner" aria-hidden="true"></span>
+              <span class="import-progress-copy" id="import-progress-text">Preparando arquivos...</span>
+              <div
+                class="import-progress-track"
+                role="progressbar"
+                aria-label="Progresso da análise dos arquivos"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="import-progress-bar"></span>
+              </div>
             </div>
             <p class="import-note">
               <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
                 <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.4"/>
                 <path d="M9 8v4m0-6h.01" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
               </svg>
-              Colunas utilizadas: CNPJ Cliente, Litragem, Combustível, Valor Total e Data. Inclui diesel comum, S10 e S10 aditivado.
+              CSV da rede HG: colunas E (produto), F (quantidade), H (valor) e M (CNPJ). Considera somente OLEO DIESEL B S-10.
             </p>
             <p class="feedback-message" id="import-feedback" role="status" hidden></p>
           </section>

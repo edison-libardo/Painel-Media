@@ -21,6 +21,7 @@
     clients: new Map(),
     fileName: "",
     reportPeriod: null,
+    importing: false,
   };
 
   const elements = {
@@ -39,6 +40,9 @@
     clientCount: document.querySelector("#client-count"),
     reportStatus: document.querySelector("#report-status"),
     importFeedback: document.querySelector("#import-feedback"),
+    importProgress: document.querySelector("#import-progress"),
+    importProgressText: document.querySelector("#import-progress-text"),
+    importProgressBar: document.querySelector("#import-progress-bar"),
     internalForm: document.querySelector("#internal-form"),
     internalCnpj: document.querySelector("#internal-cnpj"),
     internalLiters: document.querySelector("#internal-liters"),
@@ -244,6 +248,28 @@
       "combustivel",
       "valor total",
     ];
+    const hgHeaderIndex = rows.findIndex((row) => {
+      const columns = row.map(normalizeText);
+      return columns[4] === "produto" &&
+        columns[5] === "quantidade" &&
+        ["valor", "valor total"].includes(columns[7]) &&
+        columns[12]?.startsWith("cnpj");
+    });
+    if (hgHeaderIndex >= 0) {
+      const headers = rows[hgHeaderIndex].map(normalizeText);
+      return {
+        headerIndex: hgHeaderIndex,
+        cnpjIndex: 12,
+        litersIndex: 5,
+        fuelIndex: 4,
+        valueIndex: 7,
+        dateIndex: headers.findIndex((column) =>
+          column === "data" || column.startsWith("data ") || column.startsWith("data/"),
+        ),
+        exactDieselProduct: true,
+      };
+    }
+
     const headerIndex = rows.findIndex((row) => {
       const columns = row.map(normalizeText);
       const hasDateColumn = columns.some((column) =>
@@ -268,6 +294,7 @@
       dateIndex: headers.findIndex((column) =>
         column === "data" || column.startsWith("data ") || column.startsWith("data/"),
       ),
+      exactDieselProduct: false,
     };
   }
 
@@ -309,7 +336,9 @@
     for (let index = header.headerIndex + 1; index < rows.length; index += 1) {
       const row = rows[index];
       const fuel = normalizeText(row[header.fuelIndex]);
-      if (!ALLOWED_FUELS.has(fuel)) {
+      if (header.exactDieselProduct
+        ? fuel !== "oleo diesel b s-10"
+        : !ALLOWED_FUELS.has(fuel)) {
         continue;
       }
 
@@ -348,11 +377,17 @@
       importedRows += 1;
     }
 
-    if (importedRows === 0) {
-      throw new Error(
-        "O arquivo não contém abastecimentos dos combustíveis diesel comum, diesel S10 ou diesel S10 aditivado.",
-      );
-    }
+    return { clients, importedRows, recordedDays, latestDate };
+  }
+
+  function createReportPeriod(reports) {
+    const recordedDays = new Set(
+      reports.flatMap((report) => Array.from(report.recordedDays)),
+    );
+    const latestDate = reports.reduce(
+      (latest, report) => !latest || report.latestDate > latest ? report.latestDate : latest,
+      null,
+    );
     const months = new Set(Array.from(recordedDays, (day) => day.slice(0, 7)));
     if (months.size > 1) {
       throw new Error("O relatório deve conter abastecimentos de apenas um mês para calcular a projeção.");
@@ -363,8 +398,6 @@
       0,
     ).getDate();
     return {
-      clients,
-      importedRows,
       reportPeriod: {
         recordedDays: recordedDays.size,
         remainingDays: monthEndDay - latestDate.getDate(),
@@ -372,6 +405,32 @@
           new Date(latestDate.getFullYear(), latestDate.getMonth(), monthEndDay),
         ),
       },
+    };
+  }
+
+  function combineReports(reports) {
+    const clients = new Map();
+    let importedRows = 0;
+    reports.forEach((report) => {
+      importedRows += report.importedRows;
+      report.clients.forEach((client) => {
+        const total = clients.get(client.cnpj) ?? {
+          cnpj: client.cnpj,
+          liters: 0,
+          value: 0,
+        };
+        total.liters += client.liters;
+        total.value += client.value;
+        clients.set(client.cnpj, total);
+      });
+    });
+    if (importedRows === 0) {
+      throw new Error("Os arquivos não contêm o produto OLEO DIESEL B S-10.");
+    }
+    return {
+      clients,
+      importedRows,
+      reportPeriod: createReportPeriod(reports),
     };
   }
 
@@ -478,7 +537,7 @@
     elements.clientCount.textContent =
       `${integerFormatter.format(clientCount)} ${clientCount === 1 ? "cliente" : "clientes"}`;
     elements.emptyState.hidden = clientCount > 0;
-    elements.resetButton.disabled = clientCount === 0 && !state.fileName;
+    elements.resetButton.disabled = state.importing || (clientCount === 0 && !state.fileName);
 
     elements.clientGrid.replaceChildren(elements.emptyState);
     clients.forEach((client) => {
@@ -564,20 +623,60 @@
     }
   }
 
-  async function importFile(file) {
-    if (!file) {
+  function setImporting(isImporting, progressText = "", progress = 0) {
+    state.importing = isImporting;
+    elements.importProgress.hidden = !isImporting;
+    elements.importProgressText.textContent = progressText;
+    elements.importProgressBar.style.width = `${progress}%`;
+    elements.importProgressBar.setAttribute("aria-valuenow", String(progress));
+    elements.dropZone.setAttribute("aria-busy", String(isImporting));
+    elements.importButton.disabled = isImporting;
+    elements.fileInput.disabled = isImporting;
+    elements.resetButton.disabled = isImporting || (state.clients.size === 0 && !state.fileName);
+  }
+
+  function waitForPaint() {
+    return new Promise((resolve) => {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+    });
+  }
+
+  async function importFiles(fileList) {
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0 || state.importing) {
       return;
     }
     elements.fileInput.value = "";
-    if (!file.name.toLocaleLowerCase("pt-BR").endsWith(".csv")) {
-      showImportFeedback("Formato não suportado. Selecione um arquivo .csv.", true);
+    if (files.some((file) => !file.name.toLocaleLowerCase("pt-BR").endsWith(".csv"))) {
+      showImportFeedback("Formato não suportado. Selecione somente arquivos .csv.", true);
       return;
     }
 
+    setImporting(true, `Preparando ${files.length} arquivo(s) CSV...`);
     try {
-      const report = parseCsvReport(await readFile(file));
+      await waitForPaint();
+      const reports = [];
+      for (const [index, file] of files.entries()) {
+        setImporting(
+          true,
+          `Analisando arquivo ${index + 1} de ${files.length}: ${file.name}`,
+          Math.round((index / files.length) * 100),
+        );
+        await waitForPaint();
+        try {
+          reports.push(parseCsvReport(await readFile(file)));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Não foi possível ler o arquivo.";
+          throw new Error(`Erro em “${file.name}”: ${message}`);
+        }
+      }
+
+      const report = combineReports(reports);
+      const reportName = files.length === 1 ? files[0].name : `${files.length} arquivos CSV`;
+      setImporting(true, "Consolidando os totais por CNPJ...", 100);
+      await waitForPaint();
       state.clients = report.clients;
-      state.fileName = file.name;
+      state.fileName = reportName;
       state.reportPeriod = report.reportPeriod;
       let saveError = "";
       try {
@@ -590,10 +689,12 @@
       elements.reportStatus.querySelector(".status-dot").classList.remove("status-dot-muted");
       showImportFeedback(saveError
         ? `Dados importados, mas não foi possível salvá-los neste navegador: ${saveError}`
-        : `${integerFormatter.format(report.importedRows)} abastecimentos de diesel importados de “${file.name}”. Uma nova importação substitui os dados atuais.`,
+        : `${integerFormatter.format(report.importedRows)} abastecimentos de OLEO DIESEL B S-10 importados de ${files.length} arquivo(s) CSV. Uma nova importação substitui os dados atuais.`,
       Boolean(saveError));
+      setImporting(false);
       render();
     } catch (error) {
+      setImporting(false);
       showImportFeedback(
         error instanceof Error ? error.message : "Não foi possível ler o arquivo selecionado.",
         true,
@@ -603,6 +704,10 @@
 
   function handleManualEntry(event) {
     event.preventDefault();
+    if (state.importing) {
+      showFormFeedback("Aguarde a conclusão da importação antes de lançar valores manualmente.", true);
+      return;
+    }
     const cnpj = elements.internalCnpj.value;
     const liters = parseManualNumber(elements.internalLiters.value);
     const value = parseManualNumber(elements.internalValue.value);
@@ -665,7 +770,7 @@
 
   elements.importButton.addEventListener("click", () => elements.fileInput.click());
   elements.fileInput.addEventListener("change", (event) => {
-    importFile(event.currentTarget.files[0]);
+    return importFiles(event.currentTarget.files);
   });
   elements.resetButton.addEventListener("click", resetPanel);
   elements.internalForm.addEventListener("submit", handleManualEntry);
@@ -688,7 +793,7 @@
   elements.dropZone.addEventListener("drop", (event) => {
     event.preventDefault();
     elements.dropZone.classList.remove("is-dragging");
-    importFile(event.dataTransfer.files[0]);
+    return importFiles(event.dataTransfer.files);
   });
 
   const appLayout = document.querySelector(".app-layout");

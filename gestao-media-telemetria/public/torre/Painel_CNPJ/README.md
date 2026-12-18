@@ -116,6 +116,19 @@ Exemplo:
 
 Os lançamentos manuais são somados aos dados importados, permanecem até uma nova importação ou limpeza e são gravados no armazenamento local quando permitido pelo navegador.
 
+## Resumo por CNPJ - CSV da rede HG
+
+Selecione ou arraste um ou mais arquivos `.csv` exportados pela rede HG. Os arquivos do lote são analisados e consolidados por CNPJ; a importação só substitui os dados atuais depois que todos os arquivos forem lidos com sucesso.
+
+O painel usa as colunas fixas do relatório:
+
+- E: produto
+- F: quantidade em litros
+- H: valor
+- M: CNPJ da filial
+
+Quantidade e valor usam ponto como separador decimal. Somente linhas cujo produto seja `OLEO DIESEL B S-10` entram nos totais; Arla, diesel aditivado e demais produtos são ignorados. A data da coluna A continua sendo usada para calcular a projeção mensal, que requer dados de um único mês. Os totais são processados localmente no navegador e a interface mostra o progresso da análise.
+
 ## Página de Análise de Volume e Preço Litro
 
 ### Arquivos necessários
