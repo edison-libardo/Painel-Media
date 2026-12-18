@@ -581,14 +581,20 @@
         !Array.isArray(snapshot.clients)) {
       throw new Error("Os dados salvos localmente estão inválidos. Limpe os dados e importe novamente.");
     }
+    const reportPeriod = snapshot.version === 2 &&
+      snapshot.reportPeriod &&
+      typeof snapshot.reportPeriod === "object" &&
+      "reportPeriod" in snapshot.reportPeriod
+      ? snapshot.reportPeriod.reportPeriod
+      : snapshot.reportPeriod;
     if (snapshot.version === 2 &&
-        snapshot.reportPeriod !== null &&
-        (!snapshot.reportPeriod ||
-         !Number.isInteger(snapshot.reportPeriod.recordedDays) ||
-         snapshot.reportPeriod.recordedDays < 1 ||
-         !Number.isInteger(snapshot.reportPeriod.remainingDays) ||
-         snapshot.reportPeriod.remainingDays < 0 ||
-         typeof snapshot.reportPeriod.monthEnd !== "string")) {
+        reportPeriod !== null &&
+        (!reportPeriod ||
+         !Number.isInteger(reportPeriod.recordedDays) ||
+         reportPeriod.recordedDays < 1 ||
+         !Number.isInteger(reportPeriod.remainingDays) ||
+         reportPeriod.remainingDays < 0 ||
+         typeof reportPeriod.monthEnd !== "string")) {
       throw new Error("O período salvo localmente está inválido. Limpe os dados e importe novamente.");
     }
 
@@ -606,7 +612,7 @@
     });
     state.clients = clients;
     state.fileName = snapshot.fileName;
-    state.reportPeriod = snapshot.version === 2 ? snapshot.reportPeriod : null;
+    state.reportPeriod = snapshot.version === 2 ? reportPeriod : null;
     if (state.fileName || clients.size > 0) {
       elements.reportStatus.querySelector(".status-dot").classList.remove("status-dot-muted");
     }

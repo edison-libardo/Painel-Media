@@ -82,7 +82,7 @@ class FakeElement {
   click() {}
 }
 
-function createHarness() {
+function createHarness(initialSnapshot = null) {
   const selectors = [
     "#file-input",
     "#import-button",
@@ -132,6 +132,9 @@ function createHarness() {
     querySelector: (selector) => elements.get(selector) ?? null,
   };
   const storage = new Map();
+  if (initialSnapshot) {
+    storage.set("painel-cnpj:summary:v1", JSON.stringify(initialSnapshot));
+  }
   const window = {
     PainelTheme: {
       getStoredTheme: () => null,
@@ -293,6 +296,11 @@ test("imports multiple HG CSVs, sums dot-decimal S-10 only, and shows progress",
     elements.get("#projection-liters").textContent,
     /247,00 L projetados até 31\/12\/2026 \(18 dias restantes\)/,
   );
+  const clientCard = elements.get("#client-grid").children
+    .find((child) => child.className === "client-card");
+  assert.ok(clientCard);
+  assert.match(readText(clientCard), /Projetando R\$ 2\.484,25 e 247,00 L/);
+  assert.doesNotMatch(readText(clientCard), /NaN|undefined/);
   assert.match(elements.get("#report-status").lastChild.textContent, /2 arquivos CSV/);
   assert.match(elements.get("#import-feedback").textContent, /2 abastecimentos/);
   assert.equal(elements.get("#import-progress").hidden, true);
@@ -318,4 +326,29 @@ test("a failed file in a batch leaves the previously imported totals unchanged",
   assert.equal(elements.get("#total-liters").textContent, "10,25 L");
   assert.match(elements.get("#import-feedback").textContent, /invalido\.csv/);
   assert.equal(elements.get("#import-feedback").classList.contains("is-error"), true);
+});
+
+test("restores the nested projection snapshot produced by the previous buggy import", () => {
+  const { elements } = createHarness({
+    version: 2,
+    fileName: "4 arquivos CSV",
+    clients: [{
+      cnpj: "27.736.323/0002-85",
+      liters: 13,
+      value: 130.75,
+    }],
+    reportPeriod: {
+      reportPeriod: {
+        recordedDays: 1,
+        remainingDays: 18,
+        monthEnd: "31/12/2026",
+      },
+    },
+  });
+
+  assert.equal(elements.get("#projection-value").textContent, "R$ 2.484,25");
+  const clientCard = elements.get("#client-grid").children
+    .find((child) => child.className === "client-card");
+  assert.ok(clientCard);
+  assert.match(readText(clientCard), /Projetando R\$ 2\.484,25 e 247,00 L/);
 });
