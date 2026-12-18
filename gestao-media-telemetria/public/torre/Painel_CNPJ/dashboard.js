@@ -24,7 +24,7 @@ const plateRegistry = await new Promise((resolve, reject) => {
   };
   wait();
 });
-const { isRegisteredPlate } = plateRegistry;
+const { isRegisteredPlate, normalizePlate } = plateRegistry;
 
 "use strict";
 
@@ -41,7 +41,7 @@ const { isRegisteredPlate } = plateRegistry;
       ...(locations?.detailedEntries ?? []).map(({ plate }) => plate),
       ...(locations?.priceEntries ?? []).map(({ plate }) => plate),
       ...(locations?.internalEntries?.values() ?? []).map(({ plate }) => plate),
-    ].filter((plate) => String(plate ?? "").trim()));
+    ].map(normalizePlate).filter(Boolean));
     return Array.from(plates)
       .filter((plate) => !isRegisteredPlate(plate))
       .sort((first, second) => first.localeCompare(second, "pt-BR"));

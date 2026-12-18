@@ -21,7 +21,7 @@ O painel não baixa backups automaticamente; use o botão **Backup** para baixar
 - A paginação permite exibir 5, 10, 20 ou 50 registros por página; o seletor não exibe seta decorativa.
 - Clique no cabeçalho **Economia (R$)** para alternar maior→menor e menor→maior; valores negativos são ordenados pelo sinal e magnitude monetária.
 - Edição direta de placa, tipo de veículo, média real, KM rodado, nota de telemetria e prêmio obtido; alterações são salvas no navegador e recalculam os indicadores.
-- O cadastro central de placas em `js/services/plate-registry.js` é consultado nas inclusões, edições, importações e restaurações do painel principal. Na análise CNPJ de volume, placas não cadastradas nos CSVs são mantidas para não alterar os totais e exibidas em um aviso; a comparação ignora caixa, espaços e hífens.
+- O cadastro central de placas em `js/services/plate-registry.js` é consultado nas inclusões, edições, importações e restaurações do painel principal. Na análise CNPJ de volume, placas não cadastradas nos CSVs são mantidas para não alterar os totais e exibidas em um aviso; placas são agrupadas sem diferenciar caixa, espaços e hífens.
 - Na tabela de amostragem, a célula **Média Real** recebe fundo verde fraco quando é igual ou superior à **Média Fábrica**, e vermelho fraco quando é inferior.
 - Nas colunas **Economia (L)** e **Economia (R$)**, valores negativos recebem fundo vermelho fraco e positivos recebem fundo verde fraco; valores zero ou ausentes ficam sem destaque.
 - As tabelas Top 10 de telemetria não exibem as colunas **Fx verde** e **Embalo**.

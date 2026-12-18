@@ -56,6 +56,24 @@ test("aggregates one row per plate and keeps drivers as useful metadata", () => 
   });
 });
 
+test("groups and reconciles plates with optional separators and mixed case", () => {
+  const reconciled = reconcileEntries(
+    [transaction({ id: "", plate: "ryy7e22" })],
+    [analytic({ id: "", plate: "RYY - 7E22" })],
+  );
+  const summary = aggregateByPlate([
+    { source: SOURCES.TRUCKPAG, plate: "ryy7e22", fuel: "diesel", quantity: 100, value: 700 },
+    { source: SOURCES.A_PRAZO, plate: "RYY-7E22", fuel: "diesel", quantity: 20, value: 150 },
+  ]);
+
+  assert.equal(reconciled.entries.length, 1);
+  assert.equal(reconciled.excludedAnalyticCount, 0);
+  assert.equal(summary.groups.length, 1);
+  assert.equal(summary.groups[0].plate, "ryy7e22");
+  assert.equal(summary.groups[0].totals[SOURCES.TRUCKPAG].diesel.quantity, 100);
+  assert.equal(summary.groups[0].totals[SOURCES.A_PRAZO].diesel.quantity, 20);
+});
+
 test("counts canonical transactions once when Analítico supplies enrichment only", () => {
   const canonicalEntries = [
     {
@@ -86,7 +104,7 @@ test("counts canonical transactions once when Analítico supplies enrichment onl
 
 test("applies the utilities marker without splitting or changing other plate totals", () => {
   const entries = [
-    { source: SOURCES.TRUCKPAG, plate: " EMP0000 ", fuel: "diesel", quantity: 10, value: 60 },
+    { source: SOURCES.TRUCKPAG, plate: " emp-0000 ", fuel: "diesel", quantity: 10, value: 60 },
     { source: SOURCES.A_PRAZO, plate: "ABC1D23", fuel: "arla", quantity: 5, value: 20 },
   ];
 

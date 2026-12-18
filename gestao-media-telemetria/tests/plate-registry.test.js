@@ -23,6 +23,9 @@ test("the master registry contains exactly 91 unique normalized plates", () => {
 test("normalization ignores case, whitespace, and hyphens", () => {
   assert.equal(normalizePlate("  ryz - 3h41 "), "RYZ3H41");
   assert.equal(validatePlate(" ryz - 3h41 "), " ryz - 3h41 ");
+  assert.equal(normalizePlate(" ryy-7e22 "), "RYY7E22");
+  assert.equal(isRegisteredPlate(" ryy7e22 "), true);
+  assert.equal(isRegisteredPlate(" RYY - 7E22 "), true);
 });
 
 test("registered plate search ignores case and separators", () => {

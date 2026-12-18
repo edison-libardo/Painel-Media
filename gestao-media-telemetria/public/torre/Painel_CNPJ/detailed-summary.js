@@ -41,6 +41,10 @@
       .toLocaleUpperCase("pt-BR");
   }
 
+  function normalizePlate(value) {
+    return normalize(value).replace(/[\s-]/g, "");
+  }
+
   function tagTruckPagEntry(entry) {
     return { ...entry, source: SOURCES.TRUCKPAG };
   }
@@ -66,7 +70,7 @@
   function getFallbackSignature(entry) {
     const date = getDateDay(entry?.date);
     const station = normalize(entry?.stationKey || entry?.station);
-    const plate = normalize(entry?.plate);
+    const plate = normalizePlate(entry?.plate);
     const fuel = normalize(entry?.fuel);
     if (!date || !station || !plate || !fuel ||
         !Number.isFinite(entry?.quantity) || !Number.isFinite(entry?.value)) {
@@ -226,7 +230,7 @@
   }
 
   function isUtilityPlate(plate) {
-    return UTILITY_PLATES.has(normalize(plate));
+    return UTILITY_PLATES.has(normalizePlate(plate));
   }
 
   function filterUtilityPlates(entries, includeUtilities) {
@@ -243,8 +247,9 @@
       if (!SOURCE_KEYS.includes(entry.source) || !FUELS.includes(entry.fuel)) return;
       if (!Number.isFinite(entry.quantity) || !Number.isFinite(entry.value)) return;
 
-      const plate = String(entry.plate ?? "").trim() || "Não informada";
-      const key = normalize(plate);
+      const sourcePlate = String(entry.plate ?? "").trim();
+      const plate = sourcePlate || "Não informada";
+      const key = sourcePlate ? normalizePlate(sourcePlate) : normalize(plate);
       const group = groups.get(key) ?? {
         plate,
         driversByKey: new Map(),
