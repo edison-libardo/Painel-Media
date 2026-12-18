@@ -8,6 +8,7 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: [
+        "entrada.html",
         "index.html",
         "rankings.html",
         "historico.html",

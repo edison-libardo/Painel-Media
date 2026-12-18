@@ -47,13 +47,6 @@ const restoreSavedCredentials = async () => {
 
 void restoreSavedCredentials();
 
-const returnTo = () => {
-  const requested = new URLSearchParams(window.location.search).get("retorno");
-  if (!requested) return "index.html";
-  const target = new URL(requested, window.location.origin);
-  return target.origin === window.location.origin ? `${target.pathname}${target.search}` : "index.html";
-};
-
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   errorElement.hidden = true;
@@ -85,7 +78,7 @@ form.addEventListener("submit", async (event) => {
         return;
       }
     }
-    window.location.replace(returnTo());
+    window.location.replace("entrada.html");
   } catch (error) {
     errorElement.textContent = error.message || "Não foi possível entrar. Verifique o e-mail e a senha.";
     errorElement.hidden = false;

@@ -1,0 +1,19 @@
+body[data-page="entry"] {
+  min-height: 100vh;
+}
+
+.entry-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 3vw, 40px);
+}
+
+.entry-banner {
+  display: block;
+  width: 100%;
+  max-width: 4096px;
+  max-height: calc(100vh - 120px);
+  object-fit: contain;
+}

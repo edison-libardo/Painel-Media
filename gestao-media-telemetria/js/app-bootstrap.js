@@ -10,6 +10,7 @@ import {
 window.PainelPlateRegistry = plateRegistry;
 
 const pageScripts = {
+  "entrada.html": () => {},
   "index.html": () => import("./dashboard.js"),
   "rankings.html": () => import("./dashboard.js"),
   "historico.html": () => import("./history.js"),
@@ -24,6 +25,7 @@ const pageScripts = {
 };
 
 const pagesWithoutSharedStorage = new Set([
+  "entrada.html",
   "admin-users.html",
   "torre-cnpj.html",
   "torre-cnpj-volume.html",
