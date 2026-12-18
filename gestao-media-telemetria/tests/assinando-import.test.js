@@ -56,6 +56,42 @@ test("parses the Assinando columns and calculates price per liter", () => {
   assert.equal(summary.importedRows, 1);
 });
 
+test("imports and restores the optional CNPJ column", () => {
+  const cnpj = "27.736.323/0002-85";
+  const extendedHeader = `${header};Chave de Acesso;CNPJ`;
+  const extendedRow = `${csvRow()};31261213569064000230551030000285141247099540;${cnpj}`;
+  const { entries } = parseAssinandoFile(`${extendedHeader}\n${extendedRow}`);
+
+  assert.equal(entries[0].cnpj, cnpj);
+  assert.equal(entries[0].sourceColumns.length, 11);
+
+  const savedRecords = entries.map(({ source, sourceColumns, line, cnpj: entryCnpj }) => ({
+    source,
+    sourceColumns,
+    line,
+    cnpj: entryCnpj,
+  }));
+  const restored = restoreAssinandoDataset(savedRecords);
+  assert.equal(restored.records[0].cnpj, cnpj);
+  assert.equal(restored.transactions[0].cnpj, cnpj);
+});
+
+test("adds CNPJ metadata when reimporting rows saved by the legacy parser", () => {
+  const cnpj = "27.736.323/0002-85";
+  const legacy = createAssinandoDataset(`${header}\n${csvRow()}`);
+  const extendedHeader = `${header};Chave de Acesso;CNPJ`;
+  const extendedRow = `${csvRow()};31261213569064000230551030000285141247099540;${cnpj}`;
+  const migrated = createAssinandoDataset(
+    `${extendedHeader}\n${extendedRow}`,
+    legacy.records,
+  );
+
+  assert.equal(migrated.records.length, 1);
+  assert.equal(migrated.records[0].cnpj, cnpj);
+  assert.equal(migrated.summary.addedRows, 0);
+  assert.equal(migrated.summary.duplicateRows, 1);
+});
+
 test("accepts Brazilian and dot decimal formats without confusing decimal points for thousands", () => {
   assert.equal(parseNumber("8.450,00"), 8450);
   assert.equal(parseNumber("360.00"), 360);

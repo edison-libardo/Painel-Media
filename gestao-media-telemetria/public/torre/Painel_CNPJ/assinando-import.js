@@ -279,7 +279,7 @@ function normalizeIdentityText(value) {
     .toLocaleUpperCase("pt-BR");
 }
 
-function createAssinandoEntry(cells, line, locationOverrides = new Map()) {
+function createAssinandoEntry(cells, line, locationOverrides = new Map(), cnpj = "") {
   if (cells.length < SOURCE_COLUMN_COUNT) {
     throw new Error(`Linha incompleta no CSV Assinando (${line}); são necessárias as colunas A a K.`);
   }
@@ -313,13 +313,14 @@ function createAssinandoEntry(cells, line, locationOverrides = new Map()) {
   identityValues[6] = normalizeIdentityText(cells[6]);
   identityValues[7] = String(value);
   identityValues[8] = stationKey;
+  if (cnpj) identityValues.push(normalizeIdentityText(cnpj));
   return {
     id: `assinando:${JSON.stringify(identityValues)}`,
     source: "a-prazo",
     sourceColumns,
     plate: String(cells[1] ?? "").trim(),
     driver: String(cells[9] ?? "").trim(),
-    cnpj: "",
+    cnpj: String(cnpj ?? "").trim(),
     station,
     stationKey,
     quantity,
@@ -343,6 +344,9 @@ function parseAssinandoFile(text, locationOverrides = {}) {
   if (headerIndex < 0) {
     throw new Error("O CSV Assinando não contém os cabeçalhos esperados nas colunas A, B e E–J.");
   }
+  const cnpjColumn = rows[headerIndex].cells.findIndex(
+    (cell) => normalizeText(cell) === "CNPJ",
+  );
 
   const entries = [];
   const ignoredProducts = [];
@@ -357,7 +361,12 @@ function parseAssinandoFile(text, locationOverrides = {}) {
       continue;
     }
 
-    const entry = createAssinandoEntry(cells, line, normalizedOverrides);
+    const entry = createAssinandoEntry(
+      cells,
+      line,
+      normalizedOverrides,
+      cnpjColumn >= 0 ? cells[cnpjColumn] : "",
+    );
     if (seenRows.has(entry.id)) {
       duplicateRows += 1;
       continue;
@@ -429,16 +438,26 @@ function createAssinandoDataset(text, previousEntries = [], locationOverrides = 
   const parsed = parseAssinandoFile(text, normalizedOverrides);
   const entries = [];
   const seenRows = new Set();
+  const legacyRows = new Map();
   for (const previous of previousEntries) {
     if (!previous || typeof previous.id !== "string" || !Array.isArray(previous.sourceColumns)) {
       throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
     }
-    const entry = createAssinandoEntry(previous.sourceColumns, previous.line, normalizedOverrides);
+    if (previous.cnpj !== undefined && typeof previous.cnpj !== "string") {
+      throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
+    }
+    const entry = createAssinandoEntry(
+      previous.sourceColumns,
+      previous.line,
+      normalizedOverrides,
+      previous.cnpj,
+    );
     if (!entry || entry.id !== previous.id) {
       throw new Error("Um registro Assinando salvo não corresponde às colunas de origem.");
     }
     if (seenRows.has(entry.id)) continue;
     seenRows.add(entry.id);
+    if (!entry.cnpj) legacyRows.set(entry.id, entries.length);
     entries.push(entry);
   }
 
@@ -446,6 +465,19 @@ function createAssinandoDataset(text, previousEntries = [], locationOverrides = 
   let duplicateRows = parsed.summary.duplicateRows;
   for (const entry of parsed.entries) {
     if (seenRows.has(entry.id)) {
+      duplicateRows += 1;
+      continue;
+    }
+    const legacyEntry = createAssinandoEntry(
+      entry.sourceColumns,
+      entry.line,
+      normalizedOverrides,
+    );
+    const legacyIndex = legacyRows.get(legacyEntry.id);
+    if (legacyIndex !== undefined && entry.cnpj) {
+      entries[legacyIndex] = entry;
+      legacyRows.delete(legacyEntry.id);
+      seenRows.add(entry.id);
       duplicateRows += 1;
       continue;
     }
@@ -496,7 +528,15 @@ function restoreAssinandoDataset(records, locationOverrides = {}) {
         !Array.isArray(record.sourceColumns)) {
       throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
     }
-    const entry = createAssinandoEntry(record.sourceColumns, record.line, normalizedOverrides);
+    if (record.cnpj !== undefined && typeof record.cnpj !== "string") {
+      throw new Error("Os registros Assinando salvos estão incompletos; limpe os dados e importe novamente.");
+    }
+    const entry = createAssinandoEntry(
+      record.sourceColumns,
+      record.line,
+      normalizedOverrides,
+      record.cnpj,
+    );
     if (!entry || (record.id !== undefined && entry.id !== record.id)) {
       throw new Error("Um registro Assinando salvo não corresponde às colunas de origem.");
     }

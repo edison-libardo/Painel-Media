@@ -24,10 +24,7 @@ const plateRegistry = await new Promise((resolve, reject) => {
   };
   wait();
 });
-const {
-  collectPlateValidationError,
-  validateAnalysisPlateSources,
-} = plateRegistry;
+const { isRegisteredPlate } = plateRegistry;
 
 "use strict";
 
@@ -37,8 +34,17 @@ const {
   const STORAGE_KEY = "painel-cnpj:analysis:v1";
   const UI_STORAGE_KEY = "painel-cnpj:ui:v1";
 
-  function validateAnalysisPlates(transactions, locations) {
-    validateAnalysisPlateSources({ transactions, locations });
+  function findUnregisteredAnalysisPlates(transactions, locations) {
+    const plates = new Set([
+      ...(transactions ?? []).map(({ plate }) => plate),
+      ...(locations?.platesById?.values() ?? []),
+      ...(locations?.detailedEntries ?? []).map(({ plate }) => plate),
+      ...(locations?.priceEntries ?? []).map(({ plate }) => plate),
+      ...(locations?.internalEntries?.values() ?? []).map(({ plate }) => plate),
+    ].filter((plate) => String(plate ?? "").trim()));
+    return Array.from(plates)
+      .filter((plate) => !isRegisteredPlate(plate))
+      .sort((first, second) => first.localeCompare(second, "pt-BR"));
   }
 
   function readUiState() {
@@ -385,19 +391,6 @@ const {
   function saveAnalysisFile(kind, fileName, text) {
     const snapshot = readSavedAnalysis();
     snapshot.files[kind] = { fileName, text };
-    const transactions = snapshot.files.transactions
-      ? parseTransactionFile(snapshot.files.transactions.text)
-      : [];
-    const locations = snapshot.files.analytic
-      ? parseAnalyticFile(snapshot.files.analytic.text)
-      : createEmptyLocations();
-    const savedAssinando = snapshot.files.assinando
-      ? restoreAssinandoFile(snapshot.files.assinando)
-      : null;
-    const merged = savedAssinando
-      ? window.PainelAssinando.mergeAssinandoDataset(transactions, locations, savedAssinando)
-      : { transactions, locations };
-    validateAnalysisPlates(merged.transactions, merged.locations);
     delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
@@ -429,18 +422,14 @@ const {
     const snapshot = readSavedAnalysis();
     snapshot.files.assinando = {
       fileName,
-      records: records.map(({ source, sourceColumns, line }) => ({ source, sourceColumns, line })),
+      records: records.map(({ source, sourceColumns, line, cnpj }) => ({
+        source,
+        sourceColumns,
+        line,
+        cnpj,
+      })),
       stationLocations,
     };
-    const dataset = restoreAssinandoFile(snapshot.files.assinando);
-    const transactions = snapshot.files.transactions
-      ? parseTransactionFile(snapshot.files.transactions.text)
-      : [];
-    const locations = snapshot.files.analytic
-      ? parseAnalyticFile(snapshot.files.analytic.text)
-      : createEmptyLocations();
-    const merged = window.PainelAssinando.mergeAssinandoDataset(transactions, locations, dataset);
-    validateAnalysisPlates(merged.transactions, merged.locations);
     delete snapshot.activeSource;
     delete snapshot.previousPrices;
     delete snapshot.previousFileName;
@@ -1018,6 +1007,7 @@ const {
     const [regionalPricesExpanded, setRegionalPricesExpanded] = useState(true);
     const [topPricesExpanded, setTopPricesExpanded] = useState(true);
     const [errors, setErrors] = useState([]);
+    const [unregisteredPlates, setUnregisteredPlates] = useState([]);
     const [loading, setLoading] = useState("");
     const [sidebarCollapsed, setSidebarCollapsed] = useState(initialUiState.sidebarCollapsed === true);
     const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -1141,21 +1131,25 @@ const {
             if (!savedFile) continue;
             if (kind === "transactions") {
               let transactions;
-              if (collectPlateValidationError(restoreErrors, () => {
+              try {
                 transactions = parseTransactionFile(savedFile.text);
-                validateAnalysisPlateSources({ transactions });
-              }, "Não foi possível restaurar o CSV de transações: ")) {
                 restoredTransactions = transactions;
                 restoredTransactionFile = savedFile.fileName;
+              } catch (error) {
+                restoreErrors.push(
+                  `Não foi possível restaurar o CSV de transações: ${error instanceof Error ? error.message : "arquivo inválido."}`,
+                );
               }
             } else {
               let locations;
-              if (collectPlateValidationError(restoreErrors, () => {
+              try {
                 locations = parseAnalyticFile(savedFile.text);
-                validateAnalysisPlateSources({ locations });
-              }, "Não foi possível restaurar o CSV analítico: ")) {
                 restoredLocations = locations;
                 restoredAnalyticFile = savedFile.fileName;
+              } catch (error) {
+                restoreErrors.push(
+                  `Não foi possível restaurar o CSV analítico: ${error instanceof Error ? error.message : "arquivo inválido."}`,
+                );
               }
             }
           }
@@ -1172,7 +1166,6 @@ const {
               );
               restoredDashboardTransactions = merged.transactions;
               restoredDashboardLocations = merged.locations;
-              validateAnalysisPlates(merged.transactions, merged.locations);
               restoredAssinandoFile = savedAssinando.fileName;
               restoredAssinandoSummary = dataset.summary;
             } catch (error) {
@@ -1193,6 +1186,10 @@ const {
           setLegacyLocations(restoredLocations);
           setTransactions(restoredDashboardTransactions);
           setLocations(restoredDashboardLocations);
+          setUnregisteredPlates(findUnregisteredAnalysisPlates(
+            restoredDashboardTransactions,
+            restoredDashboardLocations,
+          ));
           if (!cancelled) setErrors(restoreErrors);
         } catch (error) {
           if (!cancelled) {
@@ -1381,10 +1378,10 @@ const {
         ? parseAnalyticFile(snapshot.files.analytic.text)
         : legacyLocations ?? createEmptyLocations();
       const merged = window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, dataset);
-      validateAnalysisPlates(merged.transactions, merged.locations);
       saveAssinandoFile(fileName, dataset.records, stationLocations);
       setTransactions(merged.transactions);
       setLocations(merged.locations);
+      setUnregisteredPlates(findUnregisteredAnalysisPlates(merged.transactions, merged.locations));
       setAssinandoFile(fileName);
       setAssinandoSummary(dataset.summary);
       setTransactionFile(snapshot.files.transactions?.fileName ?? transactionFile);
@@ -1490,7 +1487,6 @@ const {
         const merged = assinandoDataset
           ? window.PainelAssinando.mergeAssinandoDataset(baseTransactions, baseLocations, assinandoDataset)
           : { transactions: baseTransactions, locations: baseLocations };
-        validateAnalysisPlates(merged.transactions, merged.locations);
 
         try {
           saveAnalysisFile(kind, file.name, text);
@@ -1502,6 +1498,7 @@ const {
         setLegacyLocations(nextLegacyLocations);
         setTransactions(nextLegacyTransactions || assinandoDataset ? merged.transactions : null);
         setLocations(nextLegacyLocations || assinandoDataset ? merged.locations : null);
+        setUnregisteredPlates(findUnregisteredAnalysisPlates(merged.transactions, merged.locations));
         setTransactionFile(kind === "transactions" ? file.name : snapshot.files.transactions?.fileName ?? transactionFile);
         setAnalyticFile(kind === "analytic" ? file.name : snapshot.files.analytic?.fileName ?? analyticFile);
         setAssinandoFile(savedAssinando?.fileName ?? "");
@@ -1526,6 +1523,7 @@ const {
       setAnalyticFile("");
       setAssinandoFile("");
       setAssinandoSummary(null);
+      setUnregisteredPlates([]);
       setActiveStateStationKey(null);
       try {
         localStorage.removeItem(STORAGE_KEY);
@@ -1665,6 +1663,10 @@ const {
                 assinandoSummary.unmatchedStations.length
                   ? ` Postos sem conciliação de cidade/UF: ${assinandoSummary.unmatchedStations.slice(0, 5).join(", ")}${assinandoSummary.unmatchedStations.length > 5 ? ` e mais ${assinandoSummary.unmatchedStations.length - 5}` : ""}.`
                   : "")
+            : null,
+          unregisteredPlates.length
+            ? h("p", { className: "warning-message", role: "status" },
+                `Placas fora do cadastro central, mantidas na análise por volume: ${unregisteredPlates.join(", ")}.`)
             : null,
           errors.map((message, index) => h("p", { className: "error-message", role: "alert", key: index }, message))),
 
@@ -1826,7 +1828,7 @@ const {
                     h("option", { value: "TODOS" }, "Todas as filiais"),
                     computed.cnpjs.map((value) => h("option", { value, key: value }, value))),
                   assinandoFile
-                    ? h("span", { className: "filter-help" }, "Abastecimentos Assinando não têm CNPJ e entram apenas em Todas as filiais.")
+                    ? h("span", { className: "filter-help" }, "Assinando usa a coluna CNPJ quando disponível; registros sem CNPJ aparecem apenas em Todas as filiais.")
                     : null),
                 h("div", { className: "filter-control" },
                   h("label", { htmlFor: "region-filter" }, "UF / região"),
@@ -2019,7 +2021,7 @@ const {
               h("p", { className: "method-note" },
                 "Melhor preço é o menor preço/litro encontrado por UF e pior preço é o maior preço/litro encontrado por UF. O TOP 3 usa o preço/litro mais recente do consolidado para cada posto no mês completo. ",
                 "A cidade/UF é cruzada pelo identificador da transação e, quando necessário, pelo nome do estabelecimento; no Assinando, postos sem correspondência abrem uma etapa de correção antes da importação. ",
-                "Assinando não informa CNPJ de filial e é considerado apenas em Todas as filiais. A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ.")),
+                "Assinando usa a coluna CNPJ quando disponível; registros sem CNPJ são considerados apenas em Todas as filiais. A linha Bomba Interna usa os dados do CSV analítico e não é filtrada por CNPJ.")),
 
         pendingAssinandoImport
           ? h("div", { className: "station-correction-backdrop", role: "presentation" },
