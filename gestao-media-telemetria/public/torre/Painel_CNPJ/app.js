@@ -398,13 +398,11 @@
       0,
     ).getDate();
     return {
-      reportPeriod: {
-        recordedDays: recordedDays.size,
-        remainingDays: monthEndDay - latestDate.getDate(),
-        monthEnd: new Intl.DateTimeFormat("pt-BR").format(
-          new Date(latestDate.getFullYear(), latestDate.getMonth(), monthEndDay),
-        ),
-      },
+      recordedDays: recordedDays.size,
+      remainingDays: monthEndDay - latestDate.getDate(),
+      monthEnd: new Intl.DateTimeFormat("pt-BR").format(
+        new Date(latestDate.getFullYear(), latestDate.getMonth(), monthEndDay),
+      ),
     };
   }
 

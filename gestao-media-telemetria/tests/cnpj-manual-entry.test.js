@@ -287,6 +287,12 @@ test("imports multiple HG CSVs, sums dot-decimal S-10 only, and shows progress",
   assert.equal(elements.get("#total-clients").textContent, "1");
   assert.equal(elements.get("#total-liters").textContent, "13,00 L");
   assert.equal(elements.get("#total-value").textContent, "R$ 130,75");
+  assert.equal(elements.get("#projection-value").textContent, "R$ 2.484,25");
+  assert.match(elements.get("#projection-daily").textContent, /Média em 1 dias/);
+  assert.match(
+    elements.get("#projection-liters").textContent,
+    /247,00 L projetados até 31\/12\/2026 \(18 dias restantes\)/,
+  );
   assert.match(elements.get("#report-status").lastChild.textContent, /2 arquivos CSV/);
   assert.match(elements.get("#import-feedback").textContent, /2 abastecimentos/);
   assert.equal(elements.get("#import-progress").hidden, true);
